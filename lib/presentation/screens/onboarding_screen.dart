@@ -336,13 +336,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           Row(
             children: [
               Icon(Icons.access_time_rounded,
-                  size: 15, color: AppColors.colorWhite.withValues(alpha: 0.5)),
+                  size: 15, color: AppColors.colorWhite.withValues(alpha: 0.7)),
               const SizedBox(width: 6),
               Text(
                 'Ваше текущее время — ${_getCurrentTimeInZone(_selectedTimezone)}',
                 style: TextStyle(
                     fontSize: 13,
-                    color: AppColors.colorWhite.withValues(alpha: 0.55)),
+                    color: AppColors.colorWhite.withValues(alpha: 0.7)),
               ),
             ],
           ),
@@ -645,7 +645,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
                 color: _fatsecretNeeded
-                    ? AppColors.colorDarkRed.withValues(alpha: 0.6)
+                    ? AppColors.colorCta.withValues(alpha: 0.6)
                     : AppColors.colorWhite.withValues(alpha: 0.15),
               ),
             ),
@@ -671,7 +671,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                             : 'Выключено',
                         style: TextStyle(
                             fontSize: 12,
-                            color: AppColors.colorWhite.withValues(alpha: 0.5)),
+                            color: AppColors.colorWhite.withValues(alpha: 0.7)),
                       ),
                     ],
                   ),
@@ -679,7 +679,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 const SizedBox(width: 12),
                 Switch(
                   value: _fatsecretNeeded,
-                  activeColor: AppColors.colorDarkRed,
+                  activeColor: AppColors.colorCta,
                   onChanged: _saveFatsecret,
                 ),
               ],
@@ -690,8 +690,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             child: Text(
               'Powered by FatSecret',
               style: TextStyle(
-                fontSize: 11,
-                color: AppColors.colorWhite.withValues(alpha: 0.35),
+                fontSize: 12,
+                color: AppColors.colorWhite.withValues(alpha: 0.6),
                 letterSpacing: 0.3,
               ),
             ),
@@ -750,7 +750,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
                 color: _retentionEnabled
-                    ? AppColors.colorDarkRed.withValues(alpha: 0.6)
+                    ? AppColors.colorCta.withValues(alpha: 0.6)
                     : AppColors.colorWhite.withValues(alpha: 0.15),
               ),
             ),
@@ -776,7 +776,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                             : 'Выключено — только базовые функции',
                         style: TextStyle(
                             fontSize: 12,
-                            color: AppColors.colorWhite.withValues(alpha: 0.5)),
+                            color: AppColors.colorWhite.withValues(alpha: 0.7)),
                       ),
                     ],
                   ),
@@ -784,7 +784,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 const SizedBox(width: 12),
                 Switch(
                   value: _retentionEnabled,
-                  activeColor: AppColors.colorDarkRed,
+                  activeColor: AppColors.colorCta,
                   onChanged: _saveRetention,
                 ),
               ],
@@ -874,7 +874,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         text: desc,
                         style: TextStyle(
                           fontSize: 12,
-                          color: AppColors.colorWhite.withValues(alpha: 0.5),
+                          color: AppColors.colorWhite.withValues(alpha: 0.7),
                           height: 1.4,
                         ),
                       ),
@@ -948,8 +948,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               child: Text(
                 'Доступно на тарифе Pro',
                 style: TextStyle(
-                  fontSize: 11,
-                  color: AppColors.colorWhite.withValues(alpha: 0.35),
+                  fontSize: 12,
+                  color: AppColors.colorWhite.withValues(alpha: 0.6),
                   letterSpacing: 0.3,
                 ),
               ),
@@ -1004,7 +1004,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         text: desc,
                         style: TextStyle(
                           fontSize: 12,
-                          color: AppColors.colorWhite.withValues(alpha: 0.5),
+                          color: AppColors.colorWhite.withValues(alpha: 0.7),
                           height: 1.4,
                         ),
                       ),
@@ -1046,7 +1046,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: AppColors.colorDarkRed,
+                color: AppColors.colorCta,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(icon, color: AppColors.colorWhite, size: 24),
@@ -1057,17 +1057,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
-                  color: AppColors.colorDarkRed.withValues(alpha: 0.15),
+                  color: AppColors.colorCta.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                      color: AppColors.colorDarkRed.withValues(alpha: 0.4)),
+                      color: AppColors.colorCta.withValues(alpha: 0.4)),
                 ),
                 child: const Text(
                   'PRO',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
-                    color: AppColors.colorDarkRed,
+                    color: Color(0xFFFCA5A5),
                     letterSpacing: 0.5,
                   ),
                 ),
@@ -1106,9 +1106,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       child: ElevatedButton(
         onPressed: _saving ? null : onTap,
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.colorDarkRed,
+          backgroundColor: AppColors.colorCta,
           foregroundColor: AppColors.colorWhite,
-          minimumSize: const Size.fromHeight(54),
+          minimumSize: const Size.fromHeight(56),
           shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14)),
         ),

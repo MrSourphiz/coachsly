@@ -647,6 +647,11 @@ class SupabaseDataSource {
       }
     }
 
+    // group_session_id RPC не возвращает — подмешиваем одним запросом
+    // (только записи групповых занятий). В Realtime-событиях это поле
+    // приходит само, т.к. это колонка bookings.
+    await _mergeGroupSessionIds(trainerId, cache);
+
     debugPrint('subscribeSchedules initial: ${cache.length}');
     yield List<Map<String, dynamic>>.from(cache.values);
 
@@ -710,6 +715,119 @@ class SupabaseDataSource {
     } finally {
       await channel.unsubscribe();
       await controller.close();
+    }
+  }
+
+  Future<void> _mergeGroupSessionIds(
+      String trainerId,
+      Map<String, Map<String, dynamic>> cache,
+      ) async {
+    try {
+      final rows = await _client
+          .from(SupabaseConstants.schedulesTable)
+          .select('id, group_session_id')
+          .eq('trainer_id', trainerId)
+          .not('group_session_id', 'is', null);
+      for (final r in rows) {
+        final row = cache[r['id'] as String];
+        if (row != null) row['group_session_id'] = r['group_session_id'];
+      }
+    } catch (e) {
+      // Не блокируем расписание: без этого поля записи покажутся по отдельности
+      debugPrint('mergeGroupSessionIds error: $e');
+    }
+  }
+
+  // ───── Групповые занятия (PRO) ─────
+
+  /// Записывает группу на занятие: по записи на каждого доступного участника.
+  /// Возвращает {group_session_id, booked, skipped:[{client_id, name, reason}]}.
+  Future<Map<String, dynamic>> createGroupSession({
+    required String groupId,
+    required DateTime scheduledAtUtc,
+    required String timezone,
+    String? description,
+  }) async {
+    try {
+      final result = await _client.rpc('create_group_session', params: {
+        'p_group_id': groupId,
+        'p_scheduled_at': scheduledAtUtc.toUtc().toIso8601String(),
+        'p_timezone': timezone,
+        'p_description': description,
+      });
+      return Map<String, dynamic>.from(result as Map);
+    } on PostgrestException catch (e) {
+      throw customError.DataException(e.message);
+    } catch (e) {
+      throw customError.DataException('Не удалось записать группу: $e');
+    }
+  }
+
+  /// Групповые занятия тренера: id → {group_id, group_name}.
+  Future<Map<String, Map<String, dynamic>>> fetchGroupSessions(String trainerId) async {
+    try {
+      final rows = await _client
+          .from('group_sessions')
+          .select('id, group_id, client_groups(name)')
+          .eq('trainer_id', trainerId);
+      return {
+        for (final r in rows)
+          r['id'] as String: {
+            'group_id': r['group_id'],
+            'group_name': (r['client_groups'] as Map?)?['name'] as String? ?? 'Группа',
+          },
+      };
+    } catch (e) {
+      debugPrint('fetchGroupSessions error: $e');
+      return {};
+    }
+  }
+
+  /// Отменяет занятие для всех участников, у кого оно ещё запланировано.
+  Future<void> cancelGroupSession(String groupSessionId) async {
+    try {
+      await _client
+          .from(SupabaseConstants.schedulesTable)
+          .update({'booking_state': 'canceled'})
+          .eq('group_session_id', groupSessionId)
+          .eq('booking_state', 'scheduled');
+    } catch (e) {
+      throw customError.DataException('Не удалось отменить групповую тренировку: $e');
+    }
+  }
+
+  /// Переносит групповое занятие целиком (каждого участника — через
+  /// reschedule_booking). Возвращает {success, moved, failed:[...]} или
+  /// {success:false, error:'cancellation_reason_required' | ...}.
+  Future<Map<String, dynamic>> rescheduleGroupSession({
+    required String groupSessionId,
+    required DateTime newScheduledAtUtc,
+    String? cancellationReason,
+  }) async {
+    try {
+      final result = await _client.rpc('reschedule_group_session', params: {
+        'p_group_session_id': groupSessionId,
+        'p_new_scheduled_at': newScheduledAtUtc.toUtc().toIso8601String(),
+        'p_cancellation_reason': cancellationReason,
+      });
+      return Map<String, dynamic>.from(result as Map);
+    } on PostgrestException catch (e) {
+      throw customError.DataException(e.message);
+    } catch (e) {
+      throw customError.DataException('Не удалось перенести групповую тренировку: $e');
+    }
+  }
+
+  /// Удаляет групповое занятие вместе со всеми записями участников.
+  Future<void> deleteGroupSession(String groupSessionId) async {
+    try {
+      await _client
+          .from(SupabaseConstants.schedulesTable)
+          .delete()
+          .eq('group_session_id', groupSessionId);
+      await _client.from('group_sessions').delete().eq('id', groupSessionId);
+    } catch (e) {
+      throw customError.DataException('Не удалось удалить групповую тренировку: $e');
     }
   }
 

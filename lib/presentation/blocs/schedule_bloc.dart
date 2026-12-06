@@ -390,6 +390,7 @@ class ScheduleBloc extends Bloc<ScheduleEvent, ScheduleState> {
         rescheduledToAt: rescheduledToAt,
         blockSessionNumber: json['block_session_number'] as int?,
         blockTotalSessions: json['block_total_sessions'] as int?,
+        groupSessionId: json['group_session_id'] as String?,
         quickPlanId: json['quick_plan_id'] as String?,
         quickPlanDayOfWeek: json['quick_plan_day_of_week'] as int?,
       );

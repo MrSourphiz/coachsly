@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:formeo/domain/entities/workout_plan_model.dart';
 import 'package:formeo/core/constants/colors.dart';
 
+// Приглушённый, но читаемый текст на colorLightBlue / colorBlue (≈7:1)
+const _muted = Color(0xFFD1D5DB);
+
 class WorkoutPlanDetailScreen extends StatelessWidget {
   final WorkoutPlan plan;
 
@@ -14,14 +17,8 @@ class WorkoutPlanDetailScreen extends StatelessWidget {
         title: Text(plan.name ?? 'Детали плана'),
         backgroundColor: AppColors.colorBlue,
         foregroundColor: AppColors.colorWhite,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.edit),
-            onPressed: () {
-              // TODO: Реализовать редактирование
-            },
-          ),
-        ],
+        // Кнопка редактирования скрыта, пока редактирование не реализовано:
+        // нажатие ничего не делало
       ),
       body: _buildContent(),
     );
@@ -45,7 +42,7 @@ class WorkoutPlanDetailScreen extends StatelessWidget {
 
   Widget _buildHeaderSection() {
     return Card(
-      color: AppColors.colorLightBlue.withOpacity(0.8),
+      color: AppColors.colorLightBlue.withValues(alpha: 0.8),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Row(
@@ -78,14 +75,14 @@ class WorkoutPlanDetailScreen extends StatelessWidget {
                       plan.typeLabel,
                       style: TextStyle(
                         fontSize: 16,
-                        color: AppColors.colorGrey,
+                        color: _muted,
                       ),
                     ),
                   const SizedBox(height: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                     decoration: BoxDecoration(
-                      color: AppColors.colorWhite.withOpacity(0.2),
+                      color: AppColors.colorWhite.withValues(alpha: 0.2),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: const Text(
@@ -141,7 +138,7 @@ class WorkoutPlanDetailScreen extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           child: Column(
             children: [
-              Icon(Icons.fitness_center, size: 48, color: AppColors.colorGrey),
+              Icon(Icons.fitness_center, size: 48, color: _muted),
               const SizedBox(height: 16),
               const Text(
                 'Нет тренировочных дней',
@@ -219,7 +216,7 @@ class WorkoutPlanDetailScreen extends StatelessWidget {
                 day.description,
                 style: TextStyle(
                   fontSize: 14,
-                  color: AppColors.colorGrey,
+                  color: _muted,
                 ),
               ),
               const SizedBox(height: 12),
@@ -237,7 +234,7 @@ class WorkoutPlanDetailScreen extends StatelessWidget {
     if (allExercises.isEmpty) {
       return Text(
         'Нет упражнений',
-        style: TextStyle(color: AppColors.colorGrey),
+        style: TextStyle(color: _muted),
       );
     }
 
@@ -267,9 +264,9 @@ class WorkoutPlanDetailScreen extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        border: Border.all(color: AppColors.colorGrey.withOpacity(0.3)),
+        border: Border.all(color: AppColors.colorGrey.withValues(alpha: 0.3)),
         borderRadius: BorderRadius.circular(8),
-        color: AppColors.colorBlue.withOpacity(0.7),
+        color: AppColors.colorBlue.withValues(alpha: 0.7),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -308,7 +305,7 @@ class WorkoutPlanDetailScreen extends StatelessWidget {
               'Отдых после группы: ${item.restAfterGroup} сек',
               style: TextStyle(
                 fontSize: 12,
-                color: AppColors.colorGrey,
+                color: _muted,
               ),
             ),
           ],
@@ -322,7 +319,7 @@ class WorkoutPlanDetailScreen extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: AppColors.colorBlue.withOpacity(0.5),
+        color: AppColors.colorBlue.withValues(alpha: 0.5),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Row(
@@ -349,19 +346,16 @@ class WorkoutPlanDetailScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Row(
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 8,
                   children: [
                     _buildSetInfo('Подходы', '${exercise.workSets}'),
-                    const SizedBox(width: 12),
                     _buildSetInfo('Повторения', '${exercise.reps}'),
-                    if (exercise.warmupSets > 0) ...[
-                      const SizedBox(width: 12),
+                    if (exercise.warmupSets > 0)
                       _buildSetInfo('Разминка', '${exercise.warmupSets}'),
-                    ],
-                    if (exercise.restSeconds > 0) ...[
-                      const SizedBox(width: 12),
+                    if (exercise.restSeconds > 0)
                       _buildSetInfo('Отдых', '${exercise.restSeconds}с'),
-                    ],
                   ],
                 ),
                 if (exercise.note.isNotEmpty) ...[
@@ -370,7 +364,7 @@ class WorkoutPlanDetailScreen extends StatelessWidget {
                     exercise.note,
                     style: TextStyle(
                       fontSize: 12,
-                      color: AppColors.colorGrey,
+                      color: _muted,
                       fontStyle: FontStyle.italic,
                     ),
                   ),
@@ -389,15 +383,15 @@ class WorkoutPlanDetailScreen extends StatelessWidget {
       children: [
         Text(
           label,
-          style: TextStyle(
-            fontSize: 10,
-            color: AppColors.colorGrey,
+          style: const TextStyle(
+            fontSize: 12,
+            color: _muted,
           ),
         ),
         Text(
           value,
           style: const TextStyle(
-            fontSize: 12,
+            fontSize: 14,
             fontWeight: FontWeight.w500,
             color: AppColors.colorWhite,
           ),
@@ -457,7 +451,7 @@ class WorkoutPlanDetailScreen extends StatelessWidget {
       case WorkoutItemType.triset:
         return Colors.purple.shade700;
       case WorkoutItemType.circuit:
-        return AppColors.colorDarkRed;
+        return const Color(0xFFB45309);
       case WorkoutItemType.cooldown:
         return Colors.teal.shade700;
     }

@@ -15,6 +15,13 @@ import 'package:formeo/presentation/blocs/auth_bloc.dart';
 /// Слово, которое нужно ввести для подтверждения удаления аккаунта.
 const _deleteConfirmWord = 'УДАЛИТЬ';
 
+// Читаемый приглушённый текст на тёмных карточках (≈7:1)
+const _muted = Color(0xFFD1D5DB);
+// Светло-красный для деструктивных действий на тёмной поверхности
+const _danger = Color(0xFFFCA5A5);
+// Янтарный — «требует внимания»
+const _attention = Color(0xFFFBBF24);
+
 // ── Ссылки на юридические документы — актуализировать при смене домена ──
 const _ofertaUrl = 'https://myformeo.ru/oferta.html';
 const _privacyUrl = 'https://myformeo.ru/privacy-policy.html';
@@ -378,6 +385,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, true),
+              style: TextButton.styleFrom(foregroundColor: _danger),
               child: const Text('Отключить'),
             ),
           ],
@@ -530,6 +538,10 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
                 onSave: _saveProfile,
                 saving: _savingProfile,
                 saveLabel: 'Сохранить локацию',
+                icon: Icons.place_outlined,
+                subtitle: _locationController.text.trim().isEmpty
+                    ? 'Часовой пояс и адрес занятий'
+                    : _locationController.text.trim(),
               ),
               const SizedBox(height: 8),
               _buildCollapsibleSection(
@@ -538,6 +550,12 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
                 onSave: _saveRequisites,
                 saving: _savingRequisites,
                 saveLabel: 'Сохранить реквизиты',
+                icon: Icons.account_balance_wallet_outlined,
+                highlight: true,
+                subtitle: _phoneController.text.trim().isEmpty
+                    ? 'Не заполнено — бот не сможет запросить оплату'
+                    : 'Телефон для СБП указан',
+                subtitleAttention: _phoneController.text.trim().isEmpty,
                 hint: '1. Сохраните реквизиты\n'
                     '2. После тренировки бот отправит клиенту реквизиты\n'
                     '3. Клиент оплатит и отправит чек боту\n'
@@ -550,16 +568,24 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
                 onSave: _savePrices,
                 saving: _savingPrices,
                 saveLabel: 'Сохранить стоимость',
+                icon: Icons.sell_outlined,
+                highlight: true,
+                subtitle: _singlePriceController.text.trim().isEmpty
+                    ? 'Не заполнено — укажите цену занятия'
+                    : 'Разовая, блок и абонемент',
+                subtitleAttention: _singlePriceController.text.trim().isEmpty,
               ),
               const SizedBox(height: 8),
 
               // ───── Push-уведомления ─────
-              _buildPushSection(),
+              _card(child: _buildPushSection()),
               const SizedBox(height: 8),
 
               // ───── Подписка (автопродление) ─────
-              _buildSubscriptionSection(),
-              const SizedBox(height: 8),
+              if (_hasActiveSubscription) ...[
+                _card(child: _buildSubscriptionSection()),
+                const SizedBox(height: 8),
+              ],
 
               /*
               // ───── Fatsecret ─────
@@ -567,11 +593,11 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
               const SizedBox(height: 8),
              */
               // ───── Документы ─────
-              _buildDocumentsSection(),
+              _card(child: _buildDocumentsSection()),
               const SizedBox(height: 8),
 
               // ───── Тех поддержка ─────
-              _buildSupportSection(),
+              _card(child: _buildSupportSection()),
               const SizedBox(height: 8),
 
               // ───── Удаление аккаунта ─────
@@ -583,6 +609,54 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
       ),
     );
   }
+
+  /// Единая карточка для всех секций настроек.
+  Widget _card({
+    required Widget child,
+    bool highlight = false,
+    Color? borderColor,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.colorLightBlue,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: borderColor ??
+              (highlight
+                  ? AppColors.colorCta.withValues(alpha: 0.7)
+                  : AppColors.colorWhite.withValues(alpha: 0.1)),
+          width: highlight ? 1.5 : 1,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      // Глобальный listTileTheme в main.dart красит ListTile в colorWhite
+      // (под светлые списки). Заголовок ExpansionTile — это ListTile, поэтому
+      // здесь явно возвращаем прозрачный фон, иначе белый текст сливается с белой плашкой.
+      child: ListTileTheme(
+        data: const ListTileThemeData(
+          tileColor: Colors.transparent,
+          textColor: AppColors.colorWhite,
+          iconColor: AppColors.colorWhite,
+        ),
+        child: ExpansionTileTheme(
+          data: const ExpansionTileThemeData(
+            iconColor: AppColors.colorWhite,
+            collapsedIconColor: AppColors.colorWhite,
+            textColor: AppColors.colorWhite,
+            collapsedTextColor: AppColors.colorWhite,
+            shape: Border(),
+            collapsedShape: Border(),
+            backgroundColor: Colors.transparent,
+            collapsedBackgroundColor: Colors.transparent,
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+
+  bool get _hasActiveSubscription =>
+      GetIt.instance<UserProvider>().user?.subscriptionStatus == 'active';
 
   Widget _buildPushSection() {
     final isOn = _pushStatus == AuthorizationStatus.authorized ||
@@ -611,7 +685,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
           'Уведомления о новых бронированиях, оплатах и активности клиентов.',
           style: TextStyle(
             fontSize: 13,
-            color: Theme.of(context).colorScheme.outline,
+            color: _muted,
             height: 1.5,
           ),
         ),
@@ -622,7 +696,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
             color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.05),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.2),
+              color: _muted.withValues(alpha: 0.2),
             ),
           ),
           child: Row(
@@ -644,7 +718,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
                       statusLabel,
                       style: TextStyle(
                         fontSize: 12,
-                        color: Theme.of(context).colorScheme.outline,
+                        color: _muted,
                       ),
                     ),
                   ],
@@ -659,7 +733,10 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
               )
                   : Switch(
                 value: isOn,
-                activeColor: Theme.of(context).colorScheme.secondary,
+                activeColor: AppColors.colorWhite,
+                activeTrackColor: AppColors.colorCta,
+                inactiveThumbColor: AppColors.colorWhite.withValues(alpha: 0.8),
+                inactiveTrackColor: AppColors.colorWhite.withValues(alpha: 0.2),
                 onChanged: _togglePush,
               ),
             ],
@@ -670,9 +747,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Theme.of(context)
-                  .colorScheme
-                  .secondary
+              color: AppColors.colorCta
                   .withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(8),
             ),
@@ -682,7 +757,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
                 Icon(
                   Icons.info_outline,
                   size: 16,
-                  color: Theme.of(context).colorScheme.secondary,
+                  color: AppColors.colorCta,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -692,7 +767,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
                         'и включить их вручную.',
                     style: TextStyle(
                       fontSize: 12,
-                      color: Theme.of(context).colorScheme.outline,
+                      color: _muted,
                     ),
                   ),
                 ),
@@ -725,7 +800,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
               : 'Автопродление отключено — доступ сохранится до конца уже оплаченного периода.',
           style: TextStyle(
             fontSize: 13,
-            color: Theme.of(context).colorScheme.outline,
+            color: _muted,
             height: 1.5,
           ),
         ),
@@ -736,7 +811,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
             color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.05),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.2),
+              color: _muted.withValues(alpha: 0.2),
             ),
           ),
           child: Row(
@@ -762,7 +837,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
                           : '',
                       style: TextStyle(
                         fontSize: 12,
-                        color: Theme.of(context).colorScheme.outline,
+                        color: _muted,
                       ),
                     ),
                   ],
@@ -777,7 +852,10 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
               )
                   : Switch(
                 value: user.autoRenew,
-                activeColor: Theme.of(context).colorScheme.secondary,
+                activeColor: AppColors.colorWhite,
+                activeTrackColor: AppColors.colorCta,
+                inactiveThumbColor: AppColors.colorWhite.withValues(alpha: 0.8),
+                inactiveTrackColor: AppColors.colorWhite.withValues(alpha: 0.2),
                 // iOS: отключить можно, включить обратно — нет
                 // (это согласие на новые списания = покупка вне App Store).
                 onChanged: (!BillingConfig.inAppPaymentsAllowed && !user.autoRenew)
@@ -819,7 +897,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
           'После включения интеграции, чат-бот Formeo запросит у ваших клиентов разрешение на доступ к их дневникам питания Fatsecret. Вы будете в автоматическом режиме получать актуальную информацию по КБЖУ за прошедшую неделю каждый понедельник.',
           style: TextStyle(
             fontSize: 13,
-            color: Theme.of(context).colorScheme.outline,
+            color: _muted,
             height: 1.5,
           ),
         ),
@@ -832,7 +910,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
             color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.05),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.2),
+              color: _muted.withValues(alpha: 0.2),
             ),
           ),
           child: Row(
@@ -854,7 +932,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
                       _fatsecretNeeded ? 'Включено' : 'Выключено',
                       style: TextStyle(
                         fontSize: 12,
-                        color: Theme.of(context).colorScheme.outline,
+                        color: _muted,
                       ),
                     ),
                   ],
@@ -869,7 +947,10 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
               )
                   : Switch(
                 value: _fatsecretNeeded,
-                activeColor: Theme.of(context).colorScheme.secondary,
+                activeColor: AppColors.colorWhite,
+                activeTrackColor: AppColors.colorCta,
+                inactiveThumbColor: AppColors.colorWhite.withValues(alpha: 0.8),
+                inactiveTrackColor: AppColors.colorWhite.withValues(alpha: 0.2),
                 onChanged: _toggleFatsecret,
               ),
             ],
@@ -882,13 +963,13 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.local_dining, size: 16, color: Theme.of(context).colorScheme.outline),
+              Icon(Icons.local_dining, size: 16, color: _muted),
               const SizedBox(width: 6),
               Text(
                 'Powered by FatSecret',
                 style: TextStyle(
                   fontSize: 12,
-                  color: Theme.of(context).colorScheme.outline,
+                  color: _muted,
                 ),
               ),
             ],
@@ -936,7 +1017,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
         padding: const EdgeInsets.symmetric(vertical: 10),
         child: Row(
           children: [
-            Icon(icon, size: 20, color: Theme.of(context).colorScheme.outline),
+            Icon(icon, size: 20, color: _muted),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
@@ -947,7 +1028,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
                 ),
               ),
             ),
-            Icon(Icons.open_in_new, size: 16, color: Theme.of(context).colorScheme.outline),
+            Icon(Icons.open_in_new, size: 16, color: _muted),
           ],
         ),
       ),
@@ -1007,7 +1088,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
           decoration: InputDecoration(
             hintText: 'Опишите проблему или задайте вопрос...',
             hintStyle: TextStyle(
-              color: Theme.of(context).colorScheme.outline,
+              color: _muted,
               fontSize: 14,
             ),
             filled: true,
@@ -1023,7 +1104,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: const BorderSide(
-                color: AppColors.colorDarkRed,
+                color: AppColors.colorCta,
                 width: 2,
               ),
             ),
@@ -1061,47 +1142,50 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
   /// Раздел "Удаление аккаунта" — свёрнут по умолчанию, чтобы не нажать случайно.
   /// Обязателен для публикации в App Store / Google Play.
   Widget _buildDeleteAccountSection() {
-    final errorColor = Theme.of(context).colorScheme.error;
+    const errorColor = _danger;
 
-    return ExpansionTile(
-      title: Text(
-        'Удаление аккаунта',
-        style: TextStyle(
-          fontSize: 18,
-          fontWeight: FontWeight.bold,
-          color: errorColor,
-        ),
-      ),
-      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      expandedCrossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 16),
-        Text(
-          'Аккаунт и все связанные данные будут удалены безвозвратно: '
-              'клиенты, расписание, программы тренировок, платежи, '
-              'промокоды и настройки. Telegram-бот перестанет работать '
-              'с вашими клиентами.',
+    return _card(
+      borderColor: _danger.withValues(alpha: 0.35),
+      child: ExpansionTile(
+        title: const Text(
+          'Удаление аккаунта',
           style: TextStyle(
-            fontSize: 13,
-            color: Theme.of(context).colorScheme.outline,
-            height: 1.5,
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+            color: errorColor,
           ),
         ),
-        const SizedBox(height: 16),
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            onPressed: _deletingAccount ? null : _deleteAccount,
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(50),
-              foregroundColor: errorColor,
-              side: BorderSide(color: errorColor),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 16),
+          Text(
+            'Аккаунт и все связанные данные будут удалены безвозвратно: '
+                'клиенты, расписание, программы тренировок, платежи, '
+                'промокоды и настройки. Telegram-бот перестанет работать '
+                'с вашими клиентами.',
+            style: TextStyle(
+              fontSize: 13,
+              color: _muted,
+              height: 1.5,
             ),
-            icon: const Icon(Icons.delete_forever_outlined),
-            label: const Text('Удалить аккаунт'),
           ),
-        ),
-      ],
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _deletingAccount ? null : _deleteAccount,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(50),
+                foregroundColor: errorColor,
+                side: BorderSide(color: errorColor),
+              ),
+              icon: const Icon(Icons.delete_forever_outlined),
+              label: const Text('Удалить аккаунт'),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1112,67 +1196,82 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
     required bool saving,
     required String saveLabel,
     String? hint,
+    IconData? icon,
+    String? subtitle,
+    bool subtitleAttention = false,
+    bool highlight = false,
   }) {
-    return ExpansionTile(
-      title: Text(
-        title,
-        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-      ),
-      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      expandedCrossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        child,
-        if (hint != null) ...[
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Theme.of(context)
-                  .colorScheme
-                  .secondary
-                  .withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  Icons.info_outline,
-                  size: 16,
-                  color: Theme.of(context).colorScheme.secondary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    hint,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Theme.of(context).colorScheme.outline,
+    return _card(
+      highlight: highlight,
+      child: ExpansionTile(
+        leading: icon == null ? null : Icon(icon, color: AppColors.colorWhite),
+        title: Text(
+          title,
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
+        subtitle: subtitle == null
+            ? null
+            : Text(
+          subtitle,
+          style: TextStyle(
+            fontSize: 13,
+            color: subtitleAttention ? _attention : _muted,
+          ),
+        ),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          child,
+          if (hint != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.colorCta
+                    .withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.info_outline,
+                    size: 16,
+                    color: AppColors.colorCta,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      hint,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: _muted,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: saving ? null : onSave,
+              style: ElevatedButton.styleFrom(
+                minimumSize: const Size.fromHeight(50),
+              ),
+              child: saving
+                  ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+                  : Text(saveLabel),
             ),
           ),
         ],
-        const SizedBox(height: 16),
-        SizedBox(
-          width: double.infinity,
-          child: ElevatedButton(
-            onPressed: saving ? null : onSave,
-            style: ElevatedButton.styleFrom(
-              minimumSize: const Size.fromHeight(50),
-            ),
-            child: saving
-                ? const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-                : Text(saveLabel),
-          ),
-        ),
-      ],
+      ),
     );
   }
 
@@ -1211,7 +1310,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: const BorderSide(
-                color: AppColors.colorDarkRed,
+                color: AppColors.colorCta,
                 width: 2,
               ),
             ),
@@ -1341,7 +1440,6 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
   Widget build(BuildContext context) {
     final user = GetIt.instance<UserProvider>().user;
     final hasPaidSubscription = user?.subscriptionStatus == 'active';
-    final errorColor = Theme.of(context).colorScheme.error;
 
     return AlertDialog(
       title: const Text('Удалить аккаунт?'),
@@ -1368,9 +1466,18 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
               controller: _controller,
               autofocus: true,
               textCapitalization: TextCapitalization.characters,
-              decoration: const InputDecoration(
+              style: const TextStyle(color: AppColors.colorWhite),
+              decoration: InputDecoration(
                 hintText: _deleteConfirmWord,
-                border: OutlineInputBorder(),
+                hintStyle: TextStyle(
+                    color: AppColors.colorWhite.withValues(alpha: 0.5)),
+                enabledBorder: OutlineInputBorder(
+                  borderSide: BorderSide(
+                      color: AppColors.colorWhite.withValues(alpha: 0.5)),
+                ),
+                focusedBorder: const OutlineInputBorder(
+                  borderSide: BorderSide(color: AppColors.colorWhite, width: 2),
+                ),
               ),
             ),
           ],
@@ -1383,7 +1490,10 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
         ),
         TextButton(
           onPressed: _canDelete ? () => Navigator.pop(context, true) : null,
-          style: TextButton.styleFrom(foregroundColor: errorColor),
+          style: TextButton.styleFrom(
+            foregroundColor: _danger,
+            disabledForegroundColor: AppColors.colorWhite.withValues(alpha: 0.35),
+          ),
           child: const Text('Удалить'),
         ),
       ],

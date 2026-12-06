@@ -99,6 +99,10 @@ class _PaywallScreenState extends State<PaywallScreen>
   // без него кнопка неактивна (и для триала, и для оплаты).
   bool _consentGiven = false;
 
+  // true, если пользователь нажал на кнопку, не поставив галочку согласия —
+  // подсвечиваем чекбокс вместо «пропавшей» неактивной кнопки.
+  bool _consentError = false;
+
   // iOS: пока открыт экран «Доступ неактивен», раз в 15 сек. проверяем,
   // не оплатил ли тренер подписку на сайте.
   Timer? _pollTimer;
@@ -197,6 +201,21 @@ class _PaywallScreenState extends State<PaywallScreen>
     } finally {
       if (mounted) setState(() => _refreshing = false);
     }
+  }
+
+  void _onCtaPressed() {
+    if (_loading) return;
+    if (!_consentGiven) {
+      setState(() => _consentError = true);
+      return;
+    }
+    _subscribe();
+  }
+
+  // Цена, которая будет списана после триала (для подписи под кнопкой).
+  String get _afterTrialPrice {
+    if (_mode == _BillingMode.yearly) return '3 960 ₽ в год';
+    return _selectedPlan == 'basic' ? '590 ₽ в месяц' : '990 ₽ в месяц';
   }
 
   Future<void> _subscribe() async {
@@ -348,178 +367,226 @@ class _PaywallScreenState extends State<PaywallScreen>
     return Scaffold(
       backgroundColor: AppColors.colorBlue,
       body: SafeArea(
-        child: Stack(
+        child: Column(
           children: [
-            SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-              child: Column(
+            Expanded(
+              child: Stack(
                 children: [
-                  const SizedBox(height: 8),
-                  Text(_locked ? '⏰' : '🚀',
-                      style: const TextStyle(fontSize: 36)),
-                  const SizedBox(height: 14),
-                  Text(
-                    _locked
-                        ? 'Пробный период закончился'
-                        : 'Попробуй Formeo\nбесплатно 14 дней',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.colorWhite,
-                      height: 1.2,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    _locked
-                        ? 'Выбери план чтобы продолжить работу с клиентами в Formeo.'
-                        : 'Деньги не списываются пока не закончится пробный период.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: AppColors.colorWhite.withValues(alpha: 0.6),
-                      height: 1.5,
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-
-                  // ── Переключатель месяц/год ──
-                  Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: AppColors.colorWhite.withValues(alpha: 0.07),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
+                  SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                    child: Column(
                       children: [
-                        _modeTab('Ежемесячно', _BillingMode.monthly),
-                        _modeTab('Годовая  −67%', _BillingMode.yearly,
-                            accentLabel: true),
+                        const SizedBox(height: 8),
+                        Text(_locked ? '⏰' : '🚀',
+                            style: const TextStyle(fontSize: 28)),
+                        const SizedBox(height: 14),
+                        Text(
+                          _locked
+                              ? 'Пробный период закончился'
+                              : 'Попробуй Formeo\nбесплатно 14 дней',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.colorWhite,
+                            height: 1.2,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          _locked
+                              ? 'Выбери план чтобы продолжить работу с клиентами в Formeo.'
+                              : 'Деньги не списываются пока не закончится пробный период.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: AppColors.colorWhite.withValues(alpha: 0.75),
+                            height: 1.5,
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+
+                        // ── Переключатель месяц/год ──
+                        Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
+                            color: AppColors.colorWhite.withValues(alpha: 0.07),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            children: [
+                              _modeTab('Ежемесячно', _BillingMode.monthly),
+                              _modeTab('Годовая  −67%', _BillingMode.yearly,
+                                  accentLabel: true),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+
+                        // ── Планы ──
+                        if (_mode == _BillingMode.monthly) ...[
+                          if (!_proOnly) ...[
+                            _buildMonthlyCard(
+                              plan: 'basic',
+                              name: 'Basic',
+                              price: '590 ₽',
+                              period: 'в месяц',
+                              features: const [
+                                _Feature('Уведомления о тренировках', true),
+                                _Feature('Учёт блоков и абонементов', true),
+                                _Feature('Контроль оплат', true),
+                                _Feature('Механизм удержания', false),
+                                _Feature('Интеграция FatSecret', false),
+                              ],
+                              isPopular: false,
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                          _buildMonthlyCard(
+                            plan: 'pro',
+                            name: 'Pro',
+                            price: '990 ₽',
+                            period: 'в месяц',
+                            features: const [
+                              _Feature('Уведомления о тренировках', true),
+                              _Feature('Учёт блоков и абонементов', true),
+                              _Feature('Контроль оплат', true),
+                              _Feature('Механизм удержания', true),
+                              _Feature('Интеграция FatSecret', true),
+                            ],
+                            isPopular: true,
+                          ),
+                        ] else
+                          _buildYearlyCard(),
+
                       ],
                     ),
                   ),
-                  const SizedBox(height: 16),
 
-                  // ── Планы ──
-                  if (_mode == _BillingMode.monthly) ...[
-                    if (!_proOnly) ...[
-                      _buildMonthlyCard(
-                        plan: 'basic',
-                        name: 'Basic',
-                        price: '590 ₽',
-                        period: 'в месяц',
-                        features: const [
-                          _Feature('Уведомления о тренировках', true),
-                          _Feature('Учёт блоков и абонементов', true),
-                          _Feature('Контроль оплат', true),
-                          _Feature('Механизм удержания', false),
-                          _Feature('Интеграция FatSecret', false),
-                        ],
-                        isPopular: false,
-                      ),
-                      const SizedBox(height: 10),
-                    ],
-                    _buildMonthlyCard(
-                      plan: 'pro',
-                      name: 'Pro',
-                      price: '990 ₽',
-                      period: 'в месяц',
-                      features: const [
-                        _Feature('Уведомления о тренировках', true),
-                        _Feature('Учёт блоков и абонементов', true),
-                        _Feature('Контроль оплат', true),
-                        _Feature('Механизм удержания', true),
-                        _Feature('Интеграция FatSecret', true),
-                      ],
-                      isPopular: true,
-                    ),
-                  ] else
-                    _buildYearlyCard(),
-
-                  const SizedBox(height: 16),
-
-                  // ── Заметка о триале ──
+                  // ── Крестик (нельзя закрыть если доступ истёк) ──
                   if (!_locked)
-                    Text(
-                      '14 дней бесплатно. Отменить можно в любой момент.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.colorWhite.withValues(alpha: 0.35),
-                        height: 1.5,
-                      ),
-                    ),
-                  const SizedBox(height: 14),
-
-                  // ── Чекбокс согласия с офертой — обязателен ──
-                  _buildConsentCheckbox(),
-                  const SizedBox(height: 10),
-
-                  // ── Кнопка ──
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: (_loading || !_consentGiven) ? null : _subscribe,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.colorDarkRed,
-                        foregroundColor: AppColors.colorWhite,
-                        disabledBackgroundColor:
-                        AppColors.colorDarkRed.withValues(alpha: 0.35),
-                        minimumSize: const Size.fromHeight(54),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                    Positioned(
+                      top: 4,
+                      right: 4,
+                      child: IconButton(
+                        tooltip: 'Закрыть',
+                        onPressed: _loading ? null : _startTrial,
+                        icon: Icon(
+                          Icons.close,
+                          size: 22,
+                          color: AppColors.colorWhite.withValues(alpha: 0.7),
                         ),
                       ),
-                      child: _loading
-                          ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: AppColors.colorWhite),
-                      )
-                          : Text(
-                        _locked ? 'Продолжить' : 'Начать бесплатный период',
-                        style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600),
-                      ),
                     ),
-                  ),
                 ],
               ),
             ),
-
-            // ── Крестик (нельзя закрыть если доступ истёк) ──
-            if (!_locked)
-              Positioned(
-                top: 12,
-                right: 12,
-                child: GestureDetector(
-                  onTap: _loading ? null : _startTrial,
-                  child: Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: AppColors.colorWhite.withValues(alpha: 0.08),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.close,
-                      size: 16,
-                      color: AppColors.colorWhite.withValues(alpha: 0.4),
-                    ),
-                  ),
-                ),
-              ),
+            _buildBottomBar(),
           ],
         ),
       ),
     );
   }
 
+  // ── Закреплённая нижняя панель: согласие + главная кнопка ──
+  Widget _buildBottomBar() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+      decoration: BoxDecoration(
+        color: AppColors.colorBlue,
+        border: Border(
+          top: BorderSide(
+              color: AppColors.colorWhite.withValues(alpha: 0.08)),
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildConsentCheckbox(),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              // Кнопка всегда выглядит активной. Без согласия подсвечиваем
+              // чекбокс (см. _onCtaPressed), а не «гасим» кнопку.
+              onPressed: _loading ? null : _onCtaPressed,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.colorCta,
+                foregroundColor: AppColors.colorWhite,
+                disabledBackgroundColor:
+                AppColors.colorCta.withValues(alpha: 0.6),
+                minimumSize: const Size.fromHeight(56),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              child: _loading
+                  ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2, color: AppColors.colorWhite),
+              )
+                  : Text(
+                _locked ? 'Продолжить' : 'Начать бесплатный период',
+                style: const TextStyle(
+                    fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _locked
+                ? 'Списание: $_afterTrialPrice. Отменить можно в любой момент.'
+                : '14 дней бесплатно, затем $_afterTrialPrice. Отменить можно в любой момент.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12,
+              color: AppColors.colorWhite.withValues(alpha: 0.7),
+              height: 1.4,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildConsentCheckbox() {
+    final showError = _consentError && !_consentGiven;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: showError
+            ? AppColors.colorCta.withValues(alpha: 0.12)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: showError ? AppColors.colorCta : Colors.transparent,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _consentRow(),
+          if (showError) ...[
+            const SizedBox(height: 6),
+            const Text(
+              'Отметьте согласие, чтобы продолжить',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.colorWhite,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _consentRow() {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -528,25 +595,31 @@ class _PaywallScreenState extends State<PaywallScreen>
           height: 22,
           child: Checkbox(
             value: _consentGiven,
-            onChanged: (v) => setState(() => _consentGiven = v ?? false),
+            onChanged: (v) => setState(() {
+              _consentGiven = v ?? false;
+              if (_consentGiven) _consentError = false;
+            }),
             fillColor: WidgetStateProperty.resolveWith(
                   (states) => states.contains(WidgetState.selected)
-                  ? AppColors.colorDarkRed
+                  ? AppColors.colorCta
                   : Colors.transparent,
             ),
-            side: BorderSide(color: AppColors.colorWhite.withValues(alpha: 0.4)),
+            side: BorderSide(color: AppColors.colorWhite.withValues(alpha: 0.7)),
           ),
         ),
         const SizedBox(width: 8),
         Expanded(
           child: GestureDetector(
-            onTap: () => setState(() => _consentGiven = !_consentGiven),
+            onTap: () => setState(() {
+              _consentGiven = !_consentGiven;
+              if (_consentGiven) _consentError = false;
+            }),
             child: RichText(
               text: TextSpan(
                 style: TextStyle(
                   fontSize: 12,
                   height: 1.4,
-                  color: AppColors.colorWhite.withValues(alpha: 0.6),
+                  color: AppColors.colorWhite.withValues(alpha: 0.75),
                 ),
                 children: [
                   const TextSpan(text: 'Я согласен на автоматические списания согласно условиям '),
@@ -608,12 +681,12 @@ class _PaywallScreenState extends State<PaywallScreen>
             label,
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: 13,
               fontWeight:
               isActive ? FontWeight.w600 : FontWeight.normal,
               color: isActive
                   ? AppColors.colorWhite
-                  : AppColors.colorWhite.withValues(alpha: 0.4),
+                  : AppColors.colorWhite.withValues(alpha: 0.65),
             ),
           ),
         ),
@@ -639,14 +712,14 @@ class _PaywallScreenState extends State<PaywallScreen>
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: isPopular
-                  ? AppColors.colorDarkRed.withValues(alpha: 0.1)
+                  ? AppColors.colorCta.withValues(alpha: 0.16)
                   : AppColors.colorWhite.withValues(alpha: 0.07),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: isSelected
-                    ? AppColors.colorDarkRed
+                    ? AppColors.colorCta
                     : isPopular
-                    ? AppColors.colorDarkRed.withValues(alpha: 0.3)
+                    ? AppColors.colorCta.withValues(alpha: 0.3)
                     : AppColors.colorWhite.withValues(alpha: 0.1),
                 width: isSelected ? 1.5 : 1,
               ),
@@ -676,7 +749,7 @@ class _PaywallScreenState extends State<PaywallScreen>
                         Text(
                           price,
                           style: const TextStyle(
-                            fontSize: 16,
+                            fontSize: 20,
                             fontWeight: FontWeight.w600,
                             color: AppColors.colorWhite,
                           ),
@@ -684,8 +757,8 @@ class _PaywallScreenState extends State<PaywallScreen>
                         Text(
                           period,
                           style: TextStyle(
-                            fontSize: 11,
-                            color: AppColors.colorWhite.withValues(alpha: 0.4),
+                            fontSize: 12,
+                            color: AppColors.colorWhite.withValues(alpha: 0.65),
                           ),
                         ),
                       ],
@@ -705,14 +778,14 @@ class _PaywallScreenState extends State<PaywallScreen>
                 padding: const EdgeInsets.symmetric(
                     horizontal: 8, vertical: 3),
                 decoration: const BoxDecoration(
-                  color: AppColors.colorDarkRed,
+                  color: AppColors.colorCta,
                   borderRadius: BorderRadius.vertical(
                       bottom: Radius.circular(6)),
                 ),
                 child: const Text(
                   'Популярный',
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color: AppColors.colorWhite,
                   ),
@@ -730,10 +803,10 @@ class _PaywallScreenState extends State<PaywallScreen>
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: AppColors.colorDarkRed.withValues(alpha: 0.1),
+            color: AppColors.colorCta.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: AppColors.colorDarkRed,
+              color: AppColors.colorCta,
               width: 1.5,
             ),
           ),
@@ -762,7 +835,7 @@ class _PaywallScreenState extends State<PaywallScreen>
                       const Text(
                         '3 960 ₽',
                         style: TextStyle(
-                          fontSize: 16,
+                          fontSize: 20,
                           fontWeight: FontWeight.w600,
                           color: AppColors.colorWhite,
                         ),
@@ -770,8 +843,8 @@ class _PaywallScreenState extends State<PaywallScreen>
                       Text(
                         'в год · 330 ₽/мес',
                         style: TextStyle(
-                          fontSize: 11,
-                          color: AppColors.colorWhite.withValues(alpha: 0.4),
+                          fontSize: 12,
+                          color: AppColors.colorWhite.withValues(alpha: 0.65),
                         ),
                       ),
                     ],
@@ -785,7 +858,7 @@ class _PaywallScreenState extends State<PaywallScreen>
                     '11 880 ₽',
                     style: TextStyle(
                       fontSize: 12,
-                      color: AppColors.colorWhite.withValues(alpha: 0.4),
+                      color: AppColors.colorWhite.withValues(alpha: 0.55),
                       decoration: TextDecoration.lineThrough,
                     ),
                   ),
@@ -820,7 +893,7 @@ class _PaywallScreenState extends State<PaywallScreen>
             child: const Text(
               'Выгоднее всего',
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w600,
                 color: Color(0xFF0A2E1F),
               ),
@@ -870,7 +943,7 @@ class _FeatureRow extends StatelessWidget {
             size: 14,
             color: feature.enabled
                 ? const Color(0xFF34D399)
-                : AppColors.colorWhite.withValues(alpha: 0.2),
+                : AppColors.colorWhite.withValues(alpha: 0.35),
           ),
           const SizedBox(width: 6),
           Text(
@@ -878,8 +951,8 @@ class _FeatureRow extends StatelessWidget {
             style: TextStyle(
               fontSize: 12,
               color: feature.enabled
-                  ? AppColors.colorWhite.withValues(alpha: 0.8)
-                  : AppColors.colorWhite.withValues(alpha: 0.3),
+                  ? AppColors.colorWhite.withValues(alpha: 0.9)
+                  : AppColors.colorWhite.withValues(alpha: 0.5),
             ),
           ),
         ],
@@ -900,10 +973,10 @@ class _RadioDot extends StatelessWidget {
       height: 16,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: selected ? AppColors.colorDarkRed : Colors.transparent,
+        color: selected ? AppColors.colorCta : Colors.transparent,
         border: Border.all(
           color: selected
-              ? AppColors.colorDarkRed
+              ? AppColors.colorCta
               : AppColors.colorWhite.withValues(alpha: 0.3),
           width: 1.5,
         ),

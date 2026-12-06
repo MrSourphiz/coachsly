@@ -50,6 +50,12 @@ class Schedule extends Equatable {
   /// Общее число тренировок в блоке (training_blocks.total_sessions).
   final int? blockTotalSessions;
 
+  /// Групповое занятие (group_sessions.id), если запись создана для группы.
+  /// У всех участников одного занятия значение одинаковое.
+  final String? groupSessionId;
+
+  bool get isGroupSession => groupSessionId != null;
+
   const Schedule({
     this.id,
     required this.scheduledAt,
@@ -71,6 +77,7 @@ class Schedule extends Equatable {
     this.rescheduledToAt,
     this.blockSessionNumber,
     this.blockTotalSessions,
+    this.groupSessionId,
   });
 
   // true пока клиент не получил уведомление о записи
@@ -97,6 +104,7 @@ class Schedule extends Equatable {
     DateTime? rescheduledToAt,
     int? blockSessionNumber,
     int? blockTotalSessions,
+    String? groupSessionId,
   }) {
     return Schedule(
       id: id ?? this.id,
@@ -120,6 +128,7 @@ class Schedule extends Equatable {
       rescheduledToAt: rescheduledToAt ?? this.rescheduledToAt,
       blockSessionNumber: blockSessionNumber ?? this.blockSessionNumber,
       blockTotalSessions: blockTotalSessions ?? this.blockTotalSessions,
+      groupSessionId: groupSessionId ?? this.groupSessionId,
     );
   }
 
@@ -216,6 +225,7 @@ class Schedule extends Equatable {
       rescheduledToAt: rescheduledToAt,
       blockSessionNumber: json['block_session_number'] as int?,
       blockTotalSessions: json['block_total_sessions'] as int?,
+      groupSessionId: json['group_session_id'] as String?,
     );
   }
 
@@ -241,5 +251,6 @@ class Schedule extends Equatable {
     rescheduledToAt,
     blockSessionNumber,
     blockTotalSessions,
+    groupSessionId,
   ];
 }

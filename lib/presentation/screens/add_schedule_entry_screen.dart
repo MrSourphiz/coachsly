@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:get_it/get_it.dart';
 import 'package:timezone/timezone.dart' as tz;
+import 'package:formeo/core/constants/colors.dart';
 import 'package:formeo/domain/entities/client.dart';
+import 'package:formeo/domain/entities/client_group.dart';
+import 'package:formeo/data/sources/supabase_data_source.dart';
 import 'package:formeo/domain/entities/schedule.dart';
 import 'package:formeo/domain/entities/assigned_quick_plan.dart';
 import 'package:formeo/presentation/blocs/client_bloc.dart';
@@ -11,6 +14,9 @@ import 'package:formeo/presentation/providers/user_provider.dart';
 import 'package:formeo/domain/repositories/client_repository.dart';
 import 'package:formeo/domain/repositories/workout_plan_repository.dart';
 import 'dart:async';
+
+// Светло-красный для ошибок на тёмной поверхности (≈8:1 на colorBlue / ≈5:1 на colorLightBlue)
+const _errorOnDark = Color(0xFFFCA5A5);
 
 class AddScheduleEntryScreen extends StatefulWidget {
   final DateTime? selectedDate;
@@ -55,6 +61,12 @@ class _AddScheduleEntryScreenState extends State<AddScheduleEntryScreen> {
   Set<String> _clientsWithActiveProduct = {};
   bool _productsLoading = false;
 
+  // ── Запись группы (PRO) ──
+  bool _isPro = false;
+  bool _groupMode = false;
+  List<ClientGroup> _groups = [];
+  String? _selectedGroupId;
+
   StreamSubscription<ScheduleState>? _scheduleSubscription;
   StreamSubscription<ClientState>? _clientsSubscription;
 
@@ -64,6 +76,7 @@ class _AddScheduleEntryScreenState extends State<AddScheduleEntryScreen> {
     final user = GetIt.instance<UserProvider>().user!;
     _trainerId = user.id;
     _tzName = user.timezone;
+    _isPro = user.isPro;
 
     _clientBloc = GetIt.instance<ClientBloc>();
     _scheduleBloc = GetIt.instance<ScheduleBloc>();
@@ -94,6 +107,81 @@ class _AddScheduleEntryScreenState extends State<AddScheduleEntryScreen> {
     });
 
     selectedDate = widget.selectedDate ?? DateTime.now();
+
+    // Названия групп нужны и без PRO — для подписи участников в списке клиентов
+    _loadGroups();
+  }
+
+  Future<void> _loadGroups() async {
+    try {
+      final groups = await _clientRepository.fetchGroups(_trainerId);
+      if (mounted) setState(() => _groups = groups);
+    } catch (e) {
+      debugPrint('AddScheduleEntry: не удалось загрузить группы: $e');
+    }
+  }
+
+  /// Активные участники группы (по текущему списку клиентов).
+  int _activeMembersCount(String groupId) {
+    final state = _clientBloc.state;
+    if (state is! ClientLoaded) return 0;
+    return state.clients
+        .where((c) => c.groupId == groupId && c.status == 'active')
+        .length;
+  }
+
+  String _skipReasonLabel(String? reason) {
+    switch (reason) {
+      case 'no_active_block':
+        return 'нет активного блока';
+      case 'no_active_subscription':
+        return 'нет активного абонемента';
+      default:
+        return 'недоступен';
+    }
+  }
+
+  Future<void> _onSaveGroup(DateTime utc) async {
+    final groupName = _groups
+        .firstWhere((g) => g.id == _selectedGroupId,
+        orElse: () => ClientGroup(
+            id: '', trainerId: '', name: 'Группа', createdAt: DateTime.now()))
+        .name;
+    try {
+      final result = await GetIt.instance<SupabaseDataSource>().createGroupSession(
+        groupId: _selectedGroupId!,
+        scheduledAtUtc: utc,
+        timezone: _tzName,
+        description: description,
+      );
+      _scheduleBloc.add(ResubscribeSchedules(_trainerId));
+
+      final booked = result['booked'] as int? ?? 0;
+      final skipped = (result['skipped'] as List? ?? const [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.pop(context, true);
+      messenger.showSnackBar(
+        SnackBar(
+          duration: Duration(seconds: skipped.isEmpty ? 3 : 8),
+          content: Text(
+            skipped.isEmpty
+                ? 'Группа «$groupName» записана · участников: $booked'
+                : 'Группа «$groupName» записана · участников: $booked\n'
+                'Не записаны: ${skipped.map((s) => '${s['name']} (${_skipReasonLabel(s['reason'] as String?)})').join(', ')}',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    }
   }
 
   /// Параллельно запрашивает активные блоки/абонементы для всех клиентов
@@ -154,6 +242,8 @@ class _AddScheduleEntryScreenState extends State<AddScheduleEntryScreen> {
   /// Возвращает true если клиент должен отображаться в дропдауне.
   bool _isClientAvailable(Client c) {
     if (c.status != 'active') return false;
+    // Онлайн-клиенты в расписание не записываются
+    if (c.isOnline) return false;
     if (c.defaultSessionType == 'single') return true;
     // block / subscription — только при наличии активного продукта
     return _clientsWithActiveProduct.contains(c.id);
@@ -207,9 +297,12 @@ class _AddScheduleEntryScreenState extends State<AddScheduleEntryScreen> {
       a.year == b.year && a.month == b.month && a.day == b.day;
 
   void _onSave() async {
-    if (selectedClient == null || selectedTime == null) {
+    final hasTarget = _groupMode ? _selectedGroupId != null : selectedClient != null;
+    if (!hasTarget || selectedTime == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Выберите клиента и время')),
+        SnackBar(
+          content: Text(_groupMode ? 'Выберите группу и время' : 'Выберите клиента и время'),
+        ),
       );
       return;
     }
@@ -227,6 +320,11 @@ class _AddScheduleEntryScreenState extends State<AddScheduleEntryScreen> {
     final location = tz.getLocation(_tzName);
     final local = tz.TZDateTime.from(localDateTime, location);
     final utc = local.toUtc();
+
+    if (_groupMode) {
+      await _onSaveGroup(utc);
+      return;
+    }
 
     final schedule = Schedule(
       scheduledAt: utc,
@@ -275,86 +373,171 @@ class _AddScheduleEntryScreenState extends State<AddScheduleEntryScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Клиент', style: Theme.of(context).textTheme.bodyMedium),
-            const SizedBox(height: 4),
-            StreamBuilder<ClientState>(
-              stream: _clientBloc.stream,
-              initialData: _clientBloc.state,
-              builder: (context, snapshot) {
-                final state = snapshot.data;
-                if (state is ClientLoading) {
-                  return const Center(child: CircularProgressIndicator());
-                } else if (state is ClientLoaded) {
-                  // Клиенты с разовыми тренировками — все активные.
-                  // Клиенты с блоком/абонементом — только при наличии активного продукта.
-                  final clients = state.clients
-                      .where(_isClientAvailable)
-                      .toList();
+            if (_isPro && _groups.isNotEmpty) ...[
+              Row(
+                children: [
+                  ChoiceChip(
+                    label: const Text('Клиент'),
+                    selected: !_groupMode,
+                    onSelected: (_) => setState(() => _groupMode = false),
+                  ),
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    avatar: const Icon(Icons.groups_rounded, size: 18),
+                    label: const Text('Группа'),
+                    selected: _groupMode,
+                    onSelected: (_) => setState(() {
+                      _groupMode = true;
+                      _activePlanInfo = null;
+                      _selectedQuickPlanDay = null;
+                    }),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+            ],
+            if (_groupMode) ...[
+              Text('Группа', style: Theme.of(context).textTheme.bodyMedium),
+              const SizedBox(height: 4),
+              DropdownButtonFormField<String>(
+                value: _selectedGroupId,
+                isExpanded: true,
+                decoration: const InputDecoration(border: OutlineInputBorder()),
+                items: _groups
+                    .map((g) => DropdownMenuItem(
+                  value: g.id,
+                  child: Text(
+                    '${g.name} · участников: ${_activeMembersCount(g.id)}',
+                    style: Theme.of(context).textTheme.labelMedium,
+                  ),
+                ))
+                    .toList(),
+                onChanged: (val) => setState(() => _selectedGroupId = val),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Запись создаётся для каждого активного участника: '
+                    'уведомления, подтверждения и оплата — у каждого свои. '
+                    'Клиенты с блоком или абонементом без активного продукта будут пропущены.',
+                style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline),
+              ),
+            ] else ...[
+              Text('Клиент', style: Theme.of(context).textTheme.bodyMedium),
+              const SizedBox(height: 4),
+              StreamBuilder<ClientState>(
+                stream: _clientBloc.stream,
+                initialData: _clientBloc.state,
+                builder: (context, snapshot) {
+                  final state = snapshot.data;
+                  if (state is ClientLoading) {
+                    return const Center(child: CircularProgressIndicator());
+                  } else if (state is ClientLoaded) {
+                    // Клиенты с разовыми тренировками — все активные.
+                    // Клиенты с блоком/абонементом — только при наличии активного продукта.
+                    final clients = state.clients
+                        .where(_isClientAvailable)
+                        .toList();
 
-                  if (_productsLoading) {
-                    return const Center(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(vertical: 12),
-                        child: CircularProgressIndicator(),
-                      ),
-                    );
-                  }
+                    if (_productsLoading) {
+                      return const Center(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(vertical: 12),
+                          child: CircularProgressIndicator(),
+                        ),
+                      );
+                    }
 
-                  if (clients.isEmpty) {
-                    return Text(
-                      'Нет доступных клиентов',
-                      style: Theme.of(context).textTheme.labelMedium,
-                    );
-                  }
+                    if (clients.isEmpty) {
+                      return Text(
+                        'Нет доступных клиентов',
+                        style: Theme.of(context).textTheme.labelMedium,
+                      );
+                    }
 
-                  // Если выбранный клиент более не доступен — сбрасываем выбор
-                  final currentIsAvailable =
-                      selectedClientId != null &&
-                          clients.any((c) => c.id == selectedClientId);
-                  if (!currentIsAvailable && selectedClientId != null) {
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted) {
-                        setState(() {
-                          selectedClientId = null;
-                          selectedClient = null;
-                          _activePlanInfo = null;
-                          _selectedQuickPlanDay = null;
-                        });
-                      }
-                    });
-                  }
-
-                  return DropdownButtonFormField<String>(
-                    value: currentIsAvailable ? selectedClientId : null,
-                    isExpanded: true,
-                    decoration:
-                    const InputDecoration(border: OutlineInputBorder()),
-                    items: clients
-                        .map((c) => DropdownMenuItem(
-                      value: c.id,
-                      child: Text(
-                        '${c.firstName} ${c.lastName ?? ''}'.trim(),
-                        style:
-                        Theme.of(context).textTheme.labelMedium,
-                      ),
-                    ))
-                        .toList(),
-                    onChanged: (val) {
-                      setState(() {
-                        selectedClientId = val;
-                        selectedClient =
-                            clients.firstWhere((c) => c.id == val);
+                    // Если выбранный клиент более не доступен — сбрасываем выбор
+                    final currentIsAvailable =
+                        selectedClientId != null &&
+                            clients.any((c) => c.id == selectedClientId);
+                    if (!currentIsAvailable && selectedClientId != null) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) {
+                          setState(() {
+                            selectedClientId = null;
+                            selectedClient = null;
+                            _activePlanInfo = null;
+                            _selectedQuickPlanDay = null;
+                          });
+                        }
                       });
-                      if (val != null) _loadActivePlanForClient(val);
-                    },
-                  );
-                } else if (state is ClientError) {
-                  return Text(state.message,
-                      style: Theme.of(context).textTheme.labelMedium);
-                }
-                return const SizedBox();
-              },
-            ),
+                    }
+
+                    // Сначала индивидуальные клиенты; участники групп — в конце
+                    // под заголовком (персональная тренировка участнику группы
+                    // или запись после перехода с PRO, когда групповая запись
+                    // недоступна).
+                    final individuals =
+                    clients.where((c) => !c.isGroupMember).toList();
+                    final groupMembers =
+                    clients.where((c) => c.isGroupMember).toList();
+                    String clientLabel(Client c) {
+                      final name = '${c.firstName} ${c.lastName ?? ''}'.trim();
+                      final group = _groups
+                          .where((g) => g.id == c.groupId)
+                          .map((g) => g.name)
+                          .firstOrNull;
+                      return group == null ? name : '$name · $group';
+                    }
+
+                    DropdownMenuItem<String> clientItem(Client c) =>
+                        DropdownMenuItem(
+                          value: c.id,
+                          child: Text(
+                            clientLabel(c),
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.labelMedium,
+                          ),
+                        );
+
+                    return DropdownButtonFormField<String>(
+                      value: currentIsAvailable ? selectedClientId : null,
+                      isExpanded: true,
+                      decoration:
+                      const InputDecoration(border: OutlineInputBorder()),
+                      items: [
+                        ...individuals.map(clientItem),
+                        if (groupMembers.isNotEmpty) ...[
+                          DropdownMenuItem<String>(
+                            value: '__group_members_header__',
+                            enabled: false,
+                            child: Text(
+                              'Участники групп',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Theme.of(context).colorScheme.outline,
+                              ),
+                            ),
+                          ),
+                          ...groupMembers.map(clientItem),
+                        ],
+                      ],
+                      onChanged: (val) {
+                        setState(() {
+                          selectedClientId = val;
+                          selectedClient =
+                              clients.firstWhere((c) => c.id == val);
+                        });
+                        if (val != null) _loadActivePlanForClient(val);
+                      },
+                    );
+                  } else if (state is ClientError) {
+                    return Text(state.message,
+                        style: Theme.of(context).textTheme.labelMedium);
+                  }
+                  return const SizedBox();
+                },
+              ),
+            ],
 
             const SizedBox(height: 16),
 
@@ -511,12 +694,14 @@ class _AddScheduleEntryScreenState extends State<AddScheduleEntryScreen> {
             TimeOfDay tempTime = selectedTime ?? TimeOfDay.now();
             bool tempConflict = false;
 
-            await showDialog(
+            final confirmed = await showDialog<bool>(
               context: context,
               builder: (dialogContext) {
                 return StatefulBuilder(
                   builder: (dialogContext, setDialogState) {
                     return AlertDialog(
+                      backgroundColor: AppColors.colorLightBlue,
+                      surfaceTintColor: Colors.transparent,
                       contentPadding: EdgeInsets.zero,
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16)),
@@ -527,8 +712,17 @@ class _AddScheduleEntryScreenState extends State<AddScheduleEntryScreen> {
                           children: [
                             Expanded(
                               child: CupertinoTheme(
+                                // Диалог тёмный (colorLightBlue) — барабан тоже тёмный
+                                // с белыми цифрами, иначе цифры сливаются с фоном.
                                 data: const CupertinoThemeData(
-                                    brightness: Brightness.light),
+                                  brightness: Brightness.dark,
+                                  textTheme: CupertinoTextThemeData(
+                                    dateTimePickerTextStyle: TextStyle(
+                                      fontSize: 22,
+                                      color: AppColors.colorWhite,
+                                    ),
+                                  ),
+                                ),
                                 child: CupertinoDatePicker(
                                   mode: CupertinoDatePickerMode.time,
                                   use24hFormat: true,
@@ -562,19 +756,21 @@ class _AddScheduleEntryScreenState extends State<AddScheduleEntryScreen> {
                                 ),
                               ),
                             ),
-                            const Divider(height: 1),
+                            Divider(
+                                height: 1,
+                                color: AppColors.colorWhite
+                                    .withValues(alpha: 0.2)),
                             Padding(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 12, vertical: 8),
                               child: Column(
                                 children: [
                                   if (tempConflict)
-                                    Text(
+                                    const Text(
                                       'Выбранное время пересекается с другой тренировкой',
+                                      textAlign: TextAlign.center,
                                       style: TextStyle(
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .error),
+                                          color: _errorOnDark, fontSize: 13),
                                     ),
                                   const SizedBox(height: 8),
                                   Row(
@@ -582,7 +778,11 @@ class _AddScheduleEntryScreenState extends State<AddScheduleEntryScreen> {
                                       Expanded(
                                         child: TextButton(
                                           onPressed: () =>
-                                              Navigator.pop(dialogContext),
+                                              Navigator.pop(dialogContext, false),
+                                          style: TextButton.styleFrom(
+                                            backgroundColor: Colors.transparent,
+                                            foregroundColor: const Color(0xFFD1D5DB),
+                                          ),
                                           child: const Text('Отмена'),
                                         ),
                                       ),
@@ -592,7 +792,16 @@ class _AddScheduleEntryScreenState extends State<AddScheduleEntryScreen> {
                                           onPressed: tempConflict
                                               ? null
                                               : () =>
-                                              Navigator.pop(dialogContext),
+                                              Navigator.pop(dialogContext, true),
+                                          style: TextButton.styleFrom(
+                                            backgroundColor: Colors.transparent,
+                                            foregroundColor: AppColors.colorWhite,
+                                            disabledForegroundColor: AppColors
+                                                .colorWhite
+                                                .withValues(alpha: 0.35),
+                                            textStyle: const TextStyle(
+                                                fontWeight: FontWeight.w700),
+                                          ),
                                           child: const Text('ОК'),
                                         ),
                                       ),
@@ -610,7 +819,8 @@ class _AddScheduleEntryScreenState extends State<AddScheduleEntryScreen> {
               },
             );
 
-            if (mounted) {
+            // «Отмена» / тап вне диалога не должны менять выбранное время
+            if (confirmed == true && mounted) {
               setState(() {
                 selectedTime = tempTime;
                 isTimeConflict = tempConflict;
@@ -635,11 +845,9 @@ class _AddScheduleEntryScreenState extends State<AddScheduleEntryScreen> {
               if (isTimeConflict)
                 Padding(
                   padding: const EdgeInsets.only(top: 4, left: 4),
-                  child: Text(
+                  child: const Text(
                     'Выбранное время пересекается с другой тренировкой',
-                    style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                        fontSize: 12),
+                    style: TextStyle(color: _errorOnDark, fontSize: 12),
                   ),
                 ),
             ],

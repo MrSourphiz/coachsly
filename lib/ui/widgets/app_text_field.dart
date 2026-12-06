@@ -73,14 +73,22 @@ class AppTextField extends StatelessWidget {
           ),
           decoration: InputDecoration(
             hintText: hint,
+            // Подсказка на белом поле: #6B7280 даёт 4.8:1 (colorGrey был 2.5:1)
             hintStyle: const TextStyle(
-              color: AppColors.colorGrey,
+              color: Color(0xFF6B7280),
               fontSize: 14,
+            ),
+            // Ошибка выводится под полем, т.е. на синем фоне экрана
+            errorStyle: const TextStyle(
+              color: Color(0xFFFCA5A5),
+              fontSize: 12,
             ),
             suffixIcon: suffixIcon,
             prefixIcon: prefixIcon,
             filled: true,
-            fillColor: enabled ? AppColors.colorWhite : AppColors.colorGrey.withOpacity(0.3),
+            fillColor: enabled
+                ? AppColors.colorWhite
+                : AppColors.colorGrey.withValues(alpha: 0.3),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: const BorderSide(color: AppColors.colorGrey),
@@ -92,14 +100,14 @@ class AppTextField extends StatelessWidget {
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: const BorderSide(
-                color: AppColors.colorDarkRed,
+                color: AppColors.colorCta,
                 width: 2,
               ),
             ),
             disabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: BorderSide(
-                color: AppColors.colorGrey.withOpacity(0.3),
+                color: AppColors.colorGrey.withValues(alpha: 0.3),
               ),
             ),
             errorBorder: OutlineInputBorder(

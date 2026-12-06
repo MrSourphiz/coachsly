@@ -7,6 +7,7 @@ class AppColors {
   static const colorDarkRed = Color(0xFF7F1D1D);
   static const colorGrey = Color(0xFF9CA3AF);
   static const colorWhite = Color(0xFFF9FAFB);
+  static const colorCta = Color(0xFFDC2626);
 
   // Фон
   static const backgroundColorBlue = Color(0xFF172554);

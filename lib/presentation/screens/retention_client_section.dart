@@ -240,7 +240,7 @@ class _NewClientGraceBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.colorLightBlue,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.colorWhite.withOpacity(0.1)),
+        border: Border.all(color: AppColors.colorWhite.withValues(alpha: 0.1)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -248,7 +248,7 @@ class _NewClientGraceBadge extends StatelessWidget {
           Icon(
             Icons.hourglass_top_rounded,
             size: 18,
-            color: AppColors.colorWhite.withOpacity(0.5),
+            color: AppColors.colorWhite.withValues(alpha: 0.75),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -260,7 +260,7 @@ class _NewClientGraceBadge extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.colorWhite.withOpacity(0.85),
+                    color: AppColors.colorWhite.withValues(alpha: 0.85),
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -269,8 +269,8 @@ class _NewClientGraceBadge extends StatelessWidget {
                       ? 'Чек-ины и сигналы начнут приходить через ${_daysLabel(daysLeft)}'
                       : 'Чек-ины и сигналы начнут приходить уже завтра',
                   style: TextStyle(
-                    fontSize: 11,
-                    color: AppColors.colorWhite.withOpacity(0.5),
+                    fontSize: 12,
+                    color: AppColors.colorWhite.withValues(alpha: 0.75),
                   ),
                 ),
               ],
@@ -308,8 +308,8 @@ class _RetentionToggle extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: enabled
-              ? AppColors.colorWhite.withOpacity(0.15)
-              : AppColors.colorWhite.withOpacity(0.06),
+              ? AppColors.colorWhite.withValues(alpha: 0.15)
+              : AppColors.colorWhite.withValues(alpha: 0.06),
         ),
       ),
       child: Row(
@@ -319,7 +319,7 @@ class _RetentionToggle extends StatelessWidget {
             size: 18,
             color: enabled
                 ? AppColors.colorWhite
-                : AppColors.colorWhite.withOpacity(0.4),
+                : AppColors.colorWhite.withValues(alpha: 0.65),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -333,7 +333,7 @@ class _RetentionToggle extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                     color: enabled
                         ? AppColors.colorWhite
-                        : AppColors.colorWhite.withOpacity(0.45),
+                        : AppColors.colorWhite.withValues(alpha: 0.7),
                   ),
                 ),
                 Text(
@@ -341,9 +341,9 @@ class _RetentionToggle extends StatelessWidget {
                       ? 'Опрос · чек-ины · сигналы · срезы'
                       : 'Отключён — только базовые уведомления',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     color: AppColors.colorWhite
-                        .withOpacity(enabled ? 0.5 : 0.3),
+                        .withValues(alpha: enabled ? 0.75 : 0.65),
                   ),
                 ),
               ],
@@ -361,10 +361,10 @@ class _RetentionToggle extends StatelessWidget {
                 ),
               );
             },
-            activeColor: AppColors.colorDarkRed,
-            activeTrackColor: AppColors.colorDarkRed.withOpacity(0.35),
-            inactiveThumbColor: AppColors.colorWhite.withOpacity(0.35),
-            inactiveTrackColor: AppColors.colorWhite.withOpacity(0.1),
+            activeColor: AppColors.colorWhite,
+            activeTrackColor: AppColors.colorCta,
+            inactiveThumbColor: AppColors.colorWhite.withValues(alpha: 0.8),
+            inactiveTrackColor: AppColors.colorWhite.withValues(alpha: 0.2),
           ),
         ],
       ),
@@ -411,11 +411,11 @@ class _SignalCard extends StatelessWidget {
   Color get _bgColor {
     switch (signal.signalLevel) {
       case 'red':
-        return const Color(0xFF7F1D1D).withOpacity(0.85);
+        return const Color(0xFF7F1D1D).withValues(alpha: 0.85);
       case 'yellow':
-        return const Color(0xFF78350F).withOpacity(0.85);
+        return const Color(0xFF78350F).withValues(alpha: 0.85);
       default:
-        return const Color(0xFF14532D).withOpacity(0.85);
+        return const Color(0xFF14532D).withValues(alpha: 0.85);
     }
   }
 
@@ -463,15 +463,15 @@ class _SignalCard extends StatelessWidget {
                 Text(
                   signal.reasonLabel,
                   style: TextStyle(
-                    color: AppColors.colorWhite.withOpacity(0.75),
-                    fontSize: 12,
+                    color: AppColors.colorWhite.withValues(alpha: 0.75),
+                    fontSize: 13,
                   ),
                 ),
                 const SizedBox(height: 8),
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: AppColors.colorWhite.withOpacity(0.08),
+                    color: AppColors.colorWhite.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Row(
@@ -480,15 +480,15 @@ class _SignalCard extends StatelessWidget {
                       Icon(
                         Icons.lightbulb_outline,
                         size: 14,
-                        color: AppColors.colorWhite.withOpacity(0.75),
+                        color: AppColors.colorWhite.withValues(alpha: 0.75),
                       ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
                           signal.advice,
                           style: TextStyle(
-                            color: AppColors.colorWhite.withOpacity(0.85),
-                            fontSize: 12,
+                            color: AppColors.colorWhite.withValues(alpha: 0.85),
+                            fontSize: 13,
                             height: 1.35,
                           ),
                         ),
@@ -499,7 +499,7 @@ class _SignalCard extends StatelessWidget {
               ],
             ),
           ),
-          TextButton(
+          OutlinedButton(
             onPressed: () {
               context.read<RetentionBloc>().add(
                 ResolveSignalEvent(
@@ -508,13 +508,17 @@ class _SignalCard extends StatelessWidget {
                 ),
               );
             },
-            style: TextButton.styleFrom(
+            style: OutlinedButton.styleFrom(
               foregroundColor: AppColors.colorWhite,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              side: BorderSide(color: AppColors.colorWhite.withValues(alpha: 0.7)),
+              minimumSize: const Size(76, 40),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
+              textStyle:
+              const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             ),
-            child: const Text('Решено', style: TextStyle(fontSize: 12)),
+            child: const Text('Решено'),
           ),
         ],
       ),
@@ -575,17 +579,17 @@ class _RetentionProfileCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.colorLightBlue,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.colorWhite.withOpacity(0.1)),
+        border: Border.all(color: AppColors.colorWhite.withValues(alpha: 0.1)),
       ),
       child: Row(
         children: [
           Icon(Icons.assignment_outlined,
-              color: AppColors.colorWhite.withOpacity(0.5), size: 20),
+              color: AppColors.colorWhite.withValues(alpha: 0.75), size: 20),
           const SizedBox(width: 10),
           Text(
             'Клиент ещё не прошёл стартовый опрос',
             style: TextStyle(
-              color: AppColors.colorWhite.withOpacity(0.6),
+              color: AppColors.colorWhite.withValues(alpha: 0.75),
               fontSize: 13,
             ),
           ),
@@ -600,7 +604,7 @@ class _RetentionProfileCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.colorLightBlue,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.colorWhite.withOpacity(0.1)),
+        border: Border.all(color: AppColors.colorWhite.withValues(alpha: 0.1)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -733,15 +737,15 @@ class _ClientTypeBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: _color.withOpacity(0.15),
+        color: _color.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: _color.withOpacity(0.5)),
+        border: Border.all(color: _color.withValues(alpha: 0.5)),
       ),
       child: Text(
         onboarding.clientTypeLabel,
         style: TextStyle(
           color: _color,
-          fontSize: 11,
+          fontSize: 12,
           fontWeight: FontWeight.w600,
         ),
       ),
@@ -767,15 +771,15 @@ class _ProfileRow extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 14, color: AppColors.colorWhite.withOpacity(0.45)),
+        Icon(icon, size: 14, color: AppColors.colorWhite.withValues(alpha: 0.7)),
         const SizedBox(width: 6),
         SizedBox(
           width: 120,
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 12,
-              color: AppColors.colorWhite.withOpacity(0.55),
+              fontSize: 13,
+              color: AppColors.colorWhite.withValues(alpha: 0.75),
             ),
           ),
         ),
@@ -783,7 +787,7 @@ class _ProfileRow extends StatelessWidget {
           child: Text(
             value,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: 13,
               color: valueColor ?? AppColors.colorWhite,
               fontWeight: FontWeight.w500,
             ),

@@ -16,6 +16,19 @@ class Client extends Equatable {
   final String? notes;
   final bool fatsecretEnabled;
   final bool isDemo;
+
+  /// Формат занятий: 'individual' | 'group' | 'online'.
+  final String trainingFormat;
+
+  /// Группа клиента (только при trainingFormat == 'group').
+  final String? groupId;
+
+  /// «Без напоминаний»: клиенту не приходят уведомления о записи,
+  /// напоминания и запросы оплаты разовых тренировок, тренировки
+  /// подтверждаются автоматически, механизм удержания выключен.
+  /// Уведомления об отмене/переносе и окончании блока/абонемента приходят.
+  final bool remindersDisabled;
+
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -31,6 +44,9 @@ class Client extends Equatable {
     this.notes,
     this.fatsecretEnabled = true,
     this.isDemo = false,
+    this.trainingFormat = 'individual',
+    this.groupId,
+    this.remindersDisabled = false,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -49,6 +65,9 @@ class Client extends Equatable {
         notes: json['notes'] as String?,
         fatsecretEnabled: json['fatsecret_enabled'] as bool? ?? true,
         isDemo: json['is_demo'] as bool? ?? false,
+        trainingFormat: json['training_format'] as String? ?? 'individual',
+        groupId: json['group_id'] as String?,
+        remindersDisabled: json['reminders_disabled'] as bool? ?? false,
         createdAt: DateTime.parse(json['created_at'] as String),
         updatedAt: DateTime.parse(json['updated_at'] as String),
       );
@@ -70,6 +89,9 @@ class Client extends Equatable {
     'notes': notes,
     'fatsecret_enabled': fatsecretEnabled,
     'is_demo': isDemo,
+    'training_format': trainingFormat,
+    'group_id': groupId,
+    'reminders_disabled': remindersDisabled,
     'created_at': createdAt.toIso8601String(),
     'updated_at': updatedAt.toIso8601String(),
   };
@@ -86,6 +108,10 @@ class Client extends Equatable {
     String? notes,
     bool? fatsecretEnabled,
     bool? isDemo,
+    String? trainingFormat,
+    String? groupId,
+    bool clearGroupId = false,
+    bool? remindersDisabled,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -101,6 +127,9 @@ class Client extends Equatable {
       notes: notes ?? this.notes,
       fatsecretEnabled: fatsecretEnabled ?? this.fatsecretEnabled,
       isDemo: isDemo ?? this.isDemo,
+      trainingFormat: trainingFormat ?? this.trainingFormat,
+      groupId: clearGroupId ? null : (groupId ?? this.groupId),
+      remindersDisabled: remindersDisabled ?? this.remindersDisabled,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -113,6 +142,10 @@ class Client extends Equatable {
   bool get isActive => status == 'active';
   bool get isPaused => status == 'paused';
   bool get isDeleted => status == 'deleted';
+
+  bool get isIndividual => trainingFormat == 'individual';
+  bool get isGroupMember => trainingFormat == 'group';
+  bool get isOnline => trainingFormat == 'online';
 
   /// Мессенджер клиента — определяется знаком telegram_user_id.
   Messenger get messenger => messengerFromTelegramUserId(telegramUserId);
@@ -134,11 +167,14 @@ class Client extends Equatable {
     notes,
     fatsecretEnabled,
     isDemo,
+    trainingFormat,
+    groupId,
+    remindersDisabled,
     createdAt,
     updatedAt,
   ];
 
   @override
   String toString() =>
-      'Client(id: $id, name: $fullName, messenger: ${messenger.label}, status: $status, defaultSessionType: $defaultSessionType, notes: $notes, fatsecretEnabled: $fatsecretEnabled, isDemo: $isDemo)';
+      'Client(id: $id, name: $fullName, messenger: ${messenger.label}, status: $status, defaultSessionType: $defaultSessionType, notes: $notes, fatsecretEnabled: $fatsecretEnabled, isDemo: $isDemo, trainingFormat: $trainingFormat, groupId: $groupId)';
 }

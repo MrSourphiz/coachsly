@@ -3,6 +3,7 @@ import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:formeo/core/constants/colors.dart';
 import 'package:formeo/core/service/onboarding_progress_service.dart';
+import 'package:formeo/core/constants/billing_config.dart';
 
 // ─────────────────────────────────────────────────────────────
 //  OnboardingInfoScreen — Блок 1 (4 информационных слайда)
@@ -90,17 +91,17 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: AppColors.colorDarkRed.withValues(alpha: 0.15),
+        color: AppColors.colorCta.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-            color: AppColors.colorDarkRed.withValues(alpha: 0.4)),
+            color: AppColors.colorCta.withValues(alpha: 0.4)),
       ),
       child: const Text(
         'PRO',
         style: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.bold,
-          color: AppColors.colorDarkRed,
+          color: Color(0xFFFCA5A5),
           letterSpacing: 0.5,
         ),
       ),
@@ -117,68 +118,75 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
     required List<Widget> content,
     bool proBadge = false,
   }) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Иконка + бейдж Pro
-          Row(
-            children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: iconBg,
-                  borderRadius: BorderRadius.circular(14),
+    return Column(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Иконка + бейдж Pro
+                Row(
+                  children: [
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        color: iconBg,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Icon(icon, color: iconColor, size: 26),
+                    ),
+                    if (proBadge && BillingConfig.inAppPaymentsAllowed) ...[
+                      const SizedBox(width: 10),
+                      _proBadge(),
+                    ],
+                  ],
                 ),
-                child: Icon(icon, color: iconColor, size: 26),
-              ),
-              if (proBadge) ...[
-                const SizedBox(width: 10),
-                _proBadge(),
+                const SizedBox(height: 16),
+
+                // Заголовок
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.colorWhite,
+                    height: 1.2,
+                  ),
+                ),
+                const SizedBox(height: 8),
+
+                // Подзаголовок (1–2 строки)
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 15,
+                    color: AppColors.colorWhite.withValues(alpha: 0.8),
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 20),
+
+                // Контент слайда
+                ...content,
               ],
-            ],
-          ),
-          const SizedBox(height: 20),
-
-          // Заголовок
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: AppColors.colorWhite,
-              height: 1.2,
             ),
           ),
-          const SizedBox(height: 10),
+        ),
 
-          // Подзаголовок
-          Text(
-            subtitle,
-            style: TextStyle(
-              fontSize: 14,
-              color: AppColors.colorWhite.withValues(alpha: 0.65),
-              height: 1.5,
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Контент слайда
-          ...content,
-
-          const SizedBox(height: 32),
-
-          // Кнопка
-          SizedBox(
+        // Кнопка закреплена: всегда на виду, не уезжает под длинный контент
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
+          child: SizedBox(
             width: double.infinity,
             child: ElevatedButton(
               onPressed: _nextPage,
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.colorDarkRed,
+                backgroundColor: AppColors.colorCta,
                 foregroundColor: AppColors.colorWhite,
-                minimumSize: const Size.fromHeight(54),
+                minimumSize: const Size.fromHeight(56),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
@@ -187,9 +195,54 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
                 buttonLabel,
                 style: const TextStyle(
                   fontSize: 16,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Компактная карточка: иконка + заголовок + (необязательно) описание.
+  Widget _infoRow({
+    required IconData icon,
+    required Color color,
+    required String title,
+    String? description,
+  }) {
+    return _infoCard(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color, size: 20),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.colorWhite,
+                    height: 1.3,
+                  ),
+                ),
+                if (description != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    description,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.colorWhite.withValues(alpha: 0.7),
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ],
@@ -217,8 +270,8 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
     child: Text(
       text.toUpperCase(),
       style: TextStyle(
-        fontSize: 11,
-        color: AppColors.colorWhite.withValues(alpha: 0.35),
+        fontSize: 12,
+        color: AppColors.colorWhite.withValues(alpha: 0.6),
         letterSpacing: 0.8,
         fontWeight: FontWeight.w500,
       ),
@@ -233,7 +286,7 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
       iconColor: const Color(0xFF60A5FA),
       iconBg: const Color(0xFF60A5FA).withValues(alpha: 0.15),
       title: 'Хватит быть будильником для клиентов',
-      subtitle: 'Ты вносишь тренировку в календарь, а все остальное берёт на себя бот Formeo. Твоя работа - тренировать, а не писать "завтра в 10?" по 50 раз в день.',
+      subtitle: 'Добавь тренировку в календарь, остальное сделает бот Formeo.',
       buttonLabel: 'Далее',
       content: [
         _buildTimelineItem(
@@ -302,7 +355,7 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
               timeLabel,
               style: TextStyle(
                 fontSize: 12,
-                color: titleColor ?? AppColors.colorWhite.withValues(alpha: 0.45),
+                color: titleColor ?? AppColors.colorWhite.withValues(alpha: 0.65),
               ),
             ),
           ),
@@ -361,7 +414,7 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
                       description,
                       style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.colorWhite.withValues(alpha: 0.5),
+                        color: AppColors.colorWhite.withValues(alpha: 0.7),
                         height: 1.4,
                       ),
                     ),
@@ -384,7 +437,7 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
                           child: Text(
                             tag,
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               color: isPositive
                                   ? const Color(0xFF34D399)
                                   : const Color(0xFFF87171),
@@ -411,10 +464,9 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
       iconColor: const Color(0xFFA78BFA),
       iconBg: const Color(0xFFA78BFA).withValues(alpha: 0.15),
       title: 'Считать блоки в уме? Забудь.',
-      subtitle: 'Formeo сам списывает тренировки, показывает остаток и, когда блок заканчивается, предлагает клиенту продление, без твоего участия.',
+      subtitle: 'Formeo сам списывает тренировки и показывает остаток.',
       buttonLabel: 'Далее',
       content: [
-        _sectionLabel('Активные блоки клиентов'),
         _buildBlockCard(
           name: 'Алексей Петров',
           type: 'Блок · 10 тренировок',
@@ -436,81 +488,11 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
           metaRight: 'истекает 14 июня',
         ),
         const SizedBox(height: 4),
-        _infoCard(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(Icons.check_circle_outline,
-                  color: Color(0xFF34D399), size: 18),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Formeo списывает тренировку с блока после её проведения',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.colorWhite,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        _sectionLabel('У клиента заканчивается блок или абонемент?'),
-        _infoCard(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(Icons.bolt_outlined,
-                  color: Color(0xFFA78BFA), size: 18),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Бот сам напишет клиенту',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.colorWhite,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Предложит взять новый блок, абонемент или альтернативу — разовые тренировки. Ты не тратишь время на лишнюю писанину.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.colorWhite.withValues(alpha: 0.5),
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        _infoCard(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(Icons.send_outlined,
-                  color: Color(0xFF34D399), size: 18),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Клиент выбрал продолжение - бот сразу присылает реквизиты для оплаты',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.colorWhite,
-                  ),
-                ),
-              ),
-            ],
-          ),
+        _infoRow(
+          icon: Icons.bolt_outlined,
+          color: const Color(0xFFA78BFA),
+          title:
+          'Блок заканчивается — бот сам предложит клиенту продление и пришлёт реквизиты',
         ),
       ],
     );
@@ -546,7 +528,7 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
                   Text(
                     name,
                     style: const TextStyle(
-                      fontSize: 13,
+                      fontSize: 14,
                       fontWeight: FontWeight.w600,
                       color: AppColors.colorWhite,
                     ),
@@ -555,8 +537,8 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
                   Text(
                     type,
                     style: TextStyle(
-                      fontSize: 11,
-                      color: AppColors.colorWhite.withValues(alpha: 0.4),
+                      fontSize: 12,
+                      color: AppColors.colorWhite.withValues(alpha: 0.65),
                     ),
                   ),
                 ],
@@ -571,7 +553,7 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
                 child: Text(
                   badgeText,
                   style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: badgeColor),
                 ),
@@ -595,12 +577,12 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
             children: [
               Text(metaLeft,
                   style: TextStyle(
-                      fontSize: 11,
-                      color: AppColors.colorWhite.withValues(alpha: 0.4))),
+                      fontSize: 12,
+                      color: AppColors.colorWhite.withValues(alpha: 0.65))),
               Text(metaRight,
                   style: TextStyle(
-                      fontSize: 11,
-                      color: AppColors.colorWhite.withValues(alpha: 0.4))),
+                      fontSize: 12,
+                      color: AppColors.colorWhite.withValues(alpha: 0.65))),
             ],
           ),
         ],
@@ -615,103 +597,20 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
       icon: Icons.payments_outlined,
       iconColor: const Color(0xFF34D399),
       iconBg: const Color(0xFF34D399).withValues(alpha: 0.15),
-      title: 'Не хочешь терять деньги - перестань напоминать об оплате вручную.',
-      subtitle: 'Клиент подтвердил тренировку - бот сразу кидает реквизиты. Не заплатил - ты видишь статус. Блок закончился - бот сам предложит новый и пришлёт счёт.',
+      title: 'Не хочешь терять деньги — перестань напоминать об оплате вручную.',
+      subtitle:
+      'Клиент подтвердил тренировку — бот сразу присылает реквизиты. Не заплатил — ты видишь статус.',
       buttonLabel: 'Далее',
       content: [
         _sectionLabel('Статус по каждой тренировке'),
         _buildPaymentRow('Алексей Петров', 'Разовая · 3 июня', true),
         _buildPaymentRow('Марина Соколова', 'Разовая · 3 июня', false),
         _buildPaymentRow('Дмитрий Ларин', 'Блок 10 занятий', true),
-        const SizedBox(height: 8),
-        _sectionLabel('Когда бот напоминает об оплате'),
-        _infoCard(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(Icons.person_outline,
-                  color: Color(0xFF60A5FA), size: 18),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Разовая тренировка',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.colorWhite,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Как только клиент подтвердил бот присылает реквизиты',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.colorWhite.withValues(alpha: 0.5),
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        _infoCard(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(Icons.inventory_2_outlined,
-                  color: Color(0xFFF59E0B), size: 18),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Блок или абонемент',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.colorWhite,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'По окончании бот сам предложит клиенту продолжить',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.colorWhite.withValues(alpha: 0.5),
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        _infoCard(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(Icons.receipt_long_outlined,
-                  color: Color(0xFF34D399), size: 18),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Ты прямо в приложении сможешь посмотреть все чеки',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.colorWhite,
-                  ),
-                ),
-              ),
-            ],
-          ),
+        const SizedBox(height: 4),
+        _infoRow(
+          icon: Icons.receipt_long_outlined,
+          color: const Color(0xFF34D399),
+          title: 'Все чеки — прямо в приложении',
         ),
       ],
     );
@@ -745,8 +644,8 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
               Text(
                 subtitle,
                 style: TextStyle(
-                  fontSize: 11,
-                  color: AppColors.colorWhite.withValues(alpha: 0.4),
+                  fontSize: 12,
+                  color: AppColors.colorWhite.withValues(alpha: 0.65),
                 ),
               ),
             ],
@@ -762,7 +661,7 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
             child: Text(
               isPaid ? 'Оплачено' : 'Не оплачено',
               style: TextStyle(
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: isPaid
                     ? const Color(0xFF34D399)
@@ -784,59 +683,22 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
       iconBg: const Color(0xFFF87171).withValues(alpha: 0.15),
       proBadge: true,
       title: 'Клиенты не предупреждают, что уходят, а просто молча пропадают.',
-      subtitle:
-      'Formeo даёт тебе сигналы: красный – срочно написать, жёлтый – проверить, зелёный – всё ок. Раз в месяц клиент получает статистику – это мотивация для него и доказательство твоей работы для тебя.',
+      subtitle: 'Formeo подскажет, кому написать, пока клиент не пропал совсем.',
       buttonLabel: 'Далее',
       content: [
-        // Статистика
-        Container(
-          margin: const EdgeInsets.only(bottom: 16),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: const Color(0xFFE84B3A).withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-                color: const Color(0xFFE84B3A).withValues(alpha: 0.25)),
-          ),
-          child: Row(
-            children: [
-              const Text(
-                '50%',
-                style: TextStyle(
-                  fontSize: 30,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFFF87171),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'клиентов уходят в первые полгода. Чаще всего это можно было предотвратить',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.colorWhite.withValues(alpha: 0.55),
-                    height: 1.45,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
         _sectionLabel('Сигналы в профиле каждого клиента'),
         _buildSignalRow(
           color: const Color(0xFFEF4444),
           bg: const Color(0xFFEF4444).withValues(alpha: 0.1),
           border: const Color(0xFFEF4444).withValues(alpha: 0.2),
           title: 'Красный — надо написать прямо сейчас',
-          description:
-          'Пропустил две тренировки подряд или написал что чувствует себя плохо',
+          description: 'Пропустил две тренировки подряд или плохо себя чувствует',
         ),
         _buildSignalRow(
           color: const Color(0xFFF59E0B),
           bg: const Color(0xFFF59E0B).withValues(alpha: 0.08),
           border: const Color(0xFFF59E0B).withValues(alpha: 0.2),
-          title: 'Жёлтый — стоит уточнить как дела',
-          description: 'Ходит заметно реже чем обычно',
+          title: 'Жёлтый — стоит уточнить, как дела',
         ),
         _buildSignalRow(
           color: const Color(0xFF22C55E),
@@ -844,65 +706,13 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
           border: const Color(0xFF22C55E).withValues(alpha: 0.15),
           title: 'Зелёный — всё хорошо',
         ),
-        const SizedBox(height: 8),
-        _infoCard(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(Icons.chat_bubble_outline,
-                  color: Color(0xFFA78BFA), size: 18),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Каждые две недели бот спрашивает клиента как дела (ты увидишь ответы в профиле клиента)',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.colorWhite,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        _infoCard(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(Icons.show_chart_outlined,
-                  color: Color(0xFF60A5FA), size: 18),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Раз в месяц клиент получает свою статистику',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.colorWhite,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Сколько тренировок было, как менялось самочувствие. Для клиента это мотивация продолжать. Для тебя это наглядное подтверждение результата, который ты создаёшь.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.colorWhite.withValues(alpha: 0.5),
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+        const SizedBox(height: 4),
+        _infoRow(
+          icon: Icons.chat_bubble_outline,
+          color: const Color(0xFFA78BFA),
+          title:
+          'Бот сам спрашивает клиентов, как дела, и раз в месяц присылает им статистику',
+          description: 'Ответы ты увидишь в профиле клиента',
         ),
       ],
     );
@@ -954,7 +764,7 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
                     description,
                     style: TextStyle(
                       fontSize: 12,
-                      color: AppColors.colorWhite.withValues(alpha: 0.5),
+                      color: AppColors.colorWhite.withValues(alpha: 0.7),
                       height: 1.4,
                     ),
                   ),
@@ -977,7 +787,7 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
       proBadge: true,
       title: 'Хватит спрашивать "что ты ел?". Просто открой профиль.',
       subtitle:
-      'Клиент привязал FatSecret – ты видишь его КБЖУ за день и за неделю. Без скриншотов, без "я ем мало, но не худею". Только факты.',
+      'Клиент привязал FatSecret — ты видишь его КБЖУ за день и за неделю. Только факты.',
       buttonLabel: 'Далее',
       content: [
         _infoCard(
@@ -1004,7 +814,7 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
                       'Это занимает пару минут и дальше всё работает само',
                       style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.colorWhite.withValues(alpha: 0.5),
+                        color: AppColors.colorWhite.withValues(alpha: 0.7),
                         height: 1.4,
                       ),
                     ),
@@ -1038,7 +848,7 @@ class _OnboardingInfoScreenState extends State<OnboardingInfoScreen> {
                       'Видишь раскладку по дням, со средним значением за неделю прямо в профиле клиента, без лишних скриншотов и пересылок',
                       style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.colorWhite.withValues(alpha: 0.5),
+                        color: AppColors.colorWhite.withValues(alpha: 0.7),
                         height: 1.4,
                       ),
                     ),

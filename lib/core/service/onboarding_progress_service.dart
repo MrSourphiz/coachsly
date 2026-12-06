@@ -40,6 +40,10 @@ class OnboardingProgressService extends ChangeNotifier {
 //
 //  Виджет прогресс-бара. Слушает OnboardingProgressService
 //  и отрисовывает 11 точек/чёрточек.
+//
+//  Цвета: текущий шаг — colorCta (контрастный акцент), пройденные —
+//  светлые, будущие — едва заметные. Раньше активные были colorDarkRed
+//  на синем фоне (1.5:1) и полоса практически не читалась.
 // ─────────────────────────────────────────────────────────────
 
 class OnboardingProgressBar extends StatefulWidget {
@@ -83,8 +87,10 @@ class _OnboardingProgressBarState extends State<OnboardingProgressBar> {
           width: isActive ? 22 : 7,
           height: 7,
           decoration: BoxDecoration(
-            color: isActive || isDone
-                ? AppColors.colorDarkRed
+            color: isActive
+                ? AppColors.colorCta
+                : isDone
+                ? AppColors.colorWhite.withValues(alpha: 0.7)
                 : AppColors.colorWhite.withValues(alpha: 0.25),
             borderRadius: BorderRadius.circular(4),
           ),

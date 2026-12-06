@@ -1,4 +1,5 @@
 import 'package:formeo/domain/entities/client.dart';
+import 'package:formeo/domain/entities/client_group.dart';
 
 abstract class ClientRepository {
   /// Получает список клиентов для указанного тренера.
@@ -59,8 +60,35 @@ abstract class ClientRepository {
     required int days,
   });
 
+  // ── Группы и формат занятий (PRO) ──────────────────────────────────────
+
+  /// Группы тренера, отсортированные по названию.
+  Future<List<ClientGroup>> fetchGroups(String trainerId);
+
+  /// Создаёт группу из выбранных клиентов (минимум 2). Клиенты из другой
+  /// группы переходят в новую. Возвращает id группы.
+  /// Бросает [ClientGroupException] с понятным текстом (нет PRO, дубль имени…).
+  Future<String> createGroup({required String name, required List<String> clientIds});
+
+  /// Расформировывает группу: участники становятся индивидуальными.
+  Future<void> deleteGroup(String groupId);
+
+  /// Меняет формат занятий клиента. Для 'group' нужен [groupId].
+  /// При уходе из формата 'group' база сама очищает group_id.
+  Future<void> updateTrainingFormat({
+    required String clientId,
+    required String trainingFormat,
+    String? groupId,
+  });
+
   /// Возвращает текущее состояние fatsecret_enabled для клиента.
   Future<bool> getFatsecretEnabled(String clientId);
+
+  /// Включает или выключает режим «Без напоминаний» для клиента.
+  Future<void> setRemindersDisabled({
+    required String clientId,
+    required bool disabled,
+  });
 
   /// Включает или отключает интеграцию FatSecret для конкретного клиента.
   Future<void> setFatsecretEnabled({
@@ -87,4 +115,12 @@ class FatsecretPromptResult {
     required this.sent,
     this.error,
   });
+}
+
+/// Ошибка операций с группами — message готов к показу пользователю.
+class ClientGroupException implements Exception {
+  final String message;
+  const ClientGroupException(this.message);
+  @override
+  String toString() => message;
 }

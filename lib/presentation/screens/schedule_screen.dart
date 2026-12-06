@@ -1,6 +1,7 @@
 import 'dart:async';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:formeo/ui/widgets/action_dialog.dart';
+import 'package:formeo/ui/widgets/schedule_dialogs.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:table_calendar/table_calendar.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -13,6 +14,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:formeo/domain/entities/schedule.dart';
 import 'package:formeo/domain/entities/client.dart';
 import 'package:formeo/domain/repositories/payment_repository.dart';
+import 'package:formeo/data/sources/supabase_data_source.dart';
 import 'package:formeo/presentation/blocs/client_bloc.dart';
 import 'package:formeo/presentation/blocs/schedule_bloc.dart';
 import 'package:formeo/presentation/providers/user_provider.dart';
@@ -37,12 +39,20 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   final ValueNotifier<Map<DateTime, List<Schedule>>> _eventsNotifier =
   ValueNotifier({});
 
-  CalendarFormat _calendarFormat = CalendarFormat.month;
+  // По умолчанию неделя: карточки тренировок видны сразу, без прокрутки
+  CalendarFormat _calendarFormat = CalendarFormat.week;
   bool _isCopying = false;
 
   // ── Кэш путей к чекам: booking_id -> receipt_photo_url (или null, если чека нет) ──
   final Map<String, String?> _receiptPaths = {};
   final Set<String> _loadedReceiptBookingIds = {};
+
+  // ── Групповые занятия: group_session_id -> {group_id, group_name} ──
+  Map<String, Map<String, dynamic>> _groupSessions = {};
+  bool _groupSessionsLoading = false;
+  // id групповых занятий, для которых уже запрашивали названия —
+  // чтобы не зациклиться, если какое-то занятие не находится
+  final Set<String> _groupSessionsRequested = {};
 
   DateTime _normalizeDate(DateTime date) =>
       DateTime(date.year, date.month, date.day);
@@ -83,6 +93,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       clientBloc.add(SubscribeClients(trainerId));
     }
 
+    _loadGroupSessions();
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final scheduleState = context.read<ScheduleBloc>().state;
@@ -106,6 +118,60 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   DateTime _startOfWeek(DateTime date) {
     final diff = date.weekday - 1;
     return _normalizeDate(date.subtract(Duration(days: diff)));
+  }
+
+  // ───── Групповые занятия ─────
+
+  Future<void> _loadGroupSessions() async {
+    if (_groupSessionsLoading) return;
+    _groupSessionsLoading = true;
+    try {
+      final map = await GetIt.instance<SupabaseDataSource>().fetchGroupSessions(trainerId);
+      if (mounted) setState(() => _groupSessions = map);
+    } finally {
+      _groupSessionsLoading = false;
+    }
+  }
+
+  /// Догружает названия групп, если в расписании появилось новое групповое занятие.
+  void _ensureGroupSessionsLoaded(List<Schedule> schedules) {
+    final unknown = schedules
+        .map((s) => s.groupSessionId)
+        .whereType<String>()
+        .where((id) => !_groupSessions.containsKey(id) && !_groupSessionsRequested.contains(id))
+        .toSet();
+    if (unknown.isNotEmpty) {
+      _groupSessionsRequested.addAll(unknown);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadGroupSessions());
+    }
+  }
+
+  String _groupNameOf(String groupSessionId) =>
+      _groupSessions[groupSessionId]?['group_name'] as String? ?? 'Группа';
+
+  /// Количество занятий: групповое занятие считается одним, сколько бы
+  /// в нём ни было участников.
+  int _sessionCount(Iterable<Schedule> schedules) =>
+      schedules.map((s) => s.groupSessionId ?? s.id ?? s.hashCode.toString()).toSet().length;
+
+  /// Разбивает записи дня на «занятия»: индивидуальная запись — одно занятие,
+  /// записи одного группового занятия — одно занятие из нескольких участников.
+  List<List<Schedule>> _groupIntoSessions(List<Schedule> sorted) {
+    final result = <List<Schedule>>[];
+    final byGroup = <String, List<Schedule>>{};
+    for (final s in sorted) {
+      final gs = s.groupSessionId;
+      if (gs == null) {
+        result.add([s]);
+      } else if (byGroup.containsKey(gs)) {
+        byGroup[gs]!.add(s);
+      } else {
+        final members = <Schedule>[s];
+        byGroup[gs] = members;
+        result.add(members);
+      }
+    }
+    return result;
   }
 
   // ───── Копирование недели ─────
@@ -144,24 +210,19 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     });
 
     if (nextWeekExists) {
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showActionDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Тренировки уже есть'),
-          content: const Text(
-            'На следующей неделе уже есть тренировки. Добавить ещё?',
+        title: 'Тренировки уже есть',
+        message: 'На следующей неделе уже есть тренировки. Добавить ещё?',
+        options: const [
+          ActionDialogOption(
+            value: true,
+            label: 'Добавить',
+            icon: Icons.content_copy_outlined,
+            tone: ActionTone.primary,
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Отмена'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Добавить'),
-            ),
-          ],
-        ),
+        ],
+        backLabel: 'Отмена',
       );
       if (confirmed != true) return;
     }
@@ -172,8 +233,37 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     final tzName = user.timezone;
     int successCount = 0;
 
+    // Групповые занятия копируем целиком (по одному разу на занятие),
+    // индивидуальные — как раньше, по одной записи.
+    final copiedGroupSessions = <String>{};
+    final totalToCopy = _sessionCount(thisWeek);
+
     try {
       for (final s in thisWeek) {
+        if (s.groupSessionId != null) {
+          if (!copiedGroupSessions.add(s.groupSessionId!)) continue;
+          final groupId = _groupSessions[s.groupSessionId]?['group_id'] as String?;
+          if (groupId == null) {
+            debugPrint('Копирование: неизвестная группа для ${s.groupSessionId}');
+            continue;
+          }
+          final lo = s.scheduledAt.toLocal();
+          final newLocal = DateTime(lo.year, lo.month, lo.day + 7, lo.hour, lo.minute);
+          final newUtc = tz.TZDateTime.from(newLocal, tz.getLocation(tzName)).toUtc();
+          try {
+            await GetIt.instance<SupabaseDataSource>().createGroupSession(
+              groupId: groupId,
+              scheduledAtUtc: newUtc,
+              timezone: tzName,
+              description: s.description,
+            );
+            successCount++;
+          } catch (e) {
+            debugPrint('Ошибка копирования группового занятия ${s.groupSessionId}: $e');
+          }
+          continue;
+        }
+
         final localOriginal = s.scheduledAt.toLocal();
         final localNew = DateTime(
           localOriginal.year,
@@ -214,13 +304,14 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              successCount == thisWeek.length
+              successCount == totalToCopy
                   ? 'Скопировано $successCount тренировок на следующую неделю'
-                  : 'Скопировано $successCount из ${thisWeek.length} тренировок',
+                  : 'Скопировано $successCount из $totalToCopy тренировок',
             ),
           ),
         );
-        context.read<ScheduleBloc>().add(SubscribeSchedules(trainerId));
+        context.read<ScheduleBloc>().add(ResubscribeSchedules(trainerId));
+        _loadGroupSessions();
       }
     } finally {
       if (mounted) setState(() => _isCopying = false);
@@ -383,6 +474,16 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     return base;
   }
 
+  /// Текст статуса с учётом режима «Без напоминаний»: такой клиент
+  /// ничего не подтверждает — подтверждение ставится автоматически.
+  String _statusText(Schedule s, String rs) {
+    final noReminders =
+    clientsList.any((c) => c.id == s.clientId && c.remindersDisabled);
+    if (noReminders && rs == 'confirmed') return 'Без напоминаний · подтверждено автоматически';
+    if (noReminders && rs == 'paid') return 'Без напоминаний · оплачено';
+    return textByStatus(rs);
+  }
+
   String clientById(String clientId) {
     final index = clientsList.indexWhere((c) => c.id == clientId);
     if (index == -1) return 'Неизвестно';
@@ -486,36 +587,30 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   }
 
   Future<void> _confirmAction(Schedule schedule) async {
-    final action = await showDialog<String>(
+    final action = await showActionDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Что сделать с тренировкой?'),
-        content: Text('Тренировка клиента ${clientById(schedule.clientId)}'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, null),
-            child: const Text('Назад'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, 'reschedule'),
-            child: const Text('Перенести'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, 'cancel'),
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.error,
-            ),
-            child: const Text('Отменить'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, 'delete'),
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.error,
-            ),
-            child: const Text('Удалить'),
-          ),
-        ],
-      ),
+      title: 'Что сделать с тренировкой?',
+      message: 'Тренировка клиента ${clientById(schedule.clientId)}',
+      options: const [
+        ActionDialogOption(
+          value: 'reschedule',
+          label: 'Перенести',
+          icon: Icons.event_repeat,
+          tone: ActionTone.primary,
+        ),
+        ActionDialogOption(
+          value: 'cancel',
+          label: 'Отменить тренировку',
+          icon: Icons.event_busy,
+          tone: ActionTone.danger,
+        ),
+        ActionDialogOption(
+          value: 'delete',
+          label: 'Удалить',
+          icon: Icons.delete_outline,
+          tone: ActionTone.dangerSubtle,
+        ),
+      ],
     );
 
     if (!mounted) return;
@@ -531,130 +626,18 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   }
 
   Future<void> _showReschedulePicker(Schedule schedule) async {
-    final originalLocal = schedule.scheduledAt.toLocal();
-    DateTime pickedDate = _normalizeDate(originalLocal);
-    TimeOfDay pickedTime = TimeOfDay(
-      hour: originalLocal.hour,
-      minute: originalLocal.minute,
-    );
+    final picked = await _pickNewDateTime(schedule.scheduledAt.toLocal());
+    if (!mounted || picked == null) return;
+    final pickedDate = picked.$1;
+    final pickedTime = picked.$2;
+    await _applyReschedule(schedule, pickedDate, pickedTime);
+  }
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) {
-          final dateStr =
-              '${pickedDate.day.toString().padLeft(2, '0')}.${pickedDate.month.toString().padLeft(2, '0')}.${pickedDate.year}';
-          final timeStr =
-              '${pickedTime.hour.toString().padLeft(2, '0')}:${pickedTime.minute.toString().padLeft(2, '0')}';
+  /// Диалог выбора новой даты и времени. Возвращает (дата, время) или null.
+  Future<(DateTime, TimeOfDay)?> _pickNewDateTime(DateTime originalLocal) =>
+      showReschedulePickerDialog(context, originalLocal);
 
-          return AlertDialog(
-            title: const Text('Перенести тренировку'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Дата
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.calendar_today),
-                  title: Text(dateStr),
-                  onTap: () async {
-                    final today = DateTime.now();
-                    final first = DateTime(today.year, today.month, today.day);
-                    final d = await showDatePicker(
-                      context: ctx,
-                      initialDate: pickedDate.isBefore(first) ? first : pickedDate,
-                      firstDate: first,
-                      lastDate: DateTime(2100),
-                    );
-                    if (d != null) setS(() => pickedDate = d);
-                  },
-                ),
-                // Время
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.access_time),
-                  title: Text(timeStr),
-                  onTap: () async {
-                    TimeOfDay tempTime = pickedTime;
-                    await showDialog(
-                      context: ctx,
-                      builder: (dialogCtx) => StatefulBuilder(
-                        builder: (dialogCtx, setD) => AlertDialog(
-                          contentPadding: EdgeInsets.zero,
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16)),
-                          content: SizedBox(
-                            height: 240,
-                            width: 300,
-                            child: Column(
-                              children: [
-                                Expanded(
-                                  child: CupertinoTheme(
-                                    data: const CupertinoThemeData(
-                                        brightness: Brightness.light),
-                                    child: CupertinoDatePicker(
-                                      mode: CupertinoDatePickerMode.time,
-                                      use24hFormat: true,
-                                      initialDateTime: DateTime(
-                                        2025, 1, 1,
-                                        pickedTime.hour,
-                                        pickedTime.minute,
-                                      ),
-                                      onDateTimeChanged: (dt) {
-                                        tempTime = TimeOfDay(
-                                            hour: dt.hour, minute: dt.minute);
-                                      },
-                                    ),
-                                  ),
-                                ),
-                                const Divider(height: 1),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: TextButton(
-                                        onPressed: () =>
-                                            Navigator.pop(dialogCtx),
-                                        child: const Text('Отмена'),
-                                      ),
-                                    ),
-                                    Expanded(
-                                      child: TextButton(
-                                        onPressed: () {
-                                          setS(() => pickedTime = tempTime);
-                                          Navigator.pop(dialogCtx);
-                                        },
-                                        child: const Text('ОК'),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Отмена'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Перенести'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-
-    if (!mounted || confirmed != true) return;
-
+  Future<void> _applyReschedule(Schedule schedule, DateTime pickedDate, TimeOfDay pickedTime) async {
     final user = GetIt.instance<UserProvider>().user!;
     final location = tz.getLocation(user.timezone);
     final newLocal = DateTime(
@@ -723,52 +706,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   }
 
   /// Диалог для ввода причины переноса (обязателен при < 24h)
-  Future<String?> _showReasonDialog() async {
-    final controller = TextEditingController();
-    return showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Причина переноса'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'До тренировки менее 24 часов — укажите причину переноса.',
-              style: TextStyle(
-                fontSize: 13,
-                color: Theme.of(ctx).colorScheme.outline,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                hintText: 'Например: заболел, форс-мажор...',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, null),
-            child: const Text('Отмена'),
-          ),
-          TextButton(
-            onPressed: () {
-              final reason = controller.text.trim();
-              if (reason.isEmpty) return;
-              Navigator.pop(ctx, reason);
-            },
-            child: const Text('Подтвердить'),
-          ),
-        ],
-      ),
-    );
-  }
+  Future<String?> _showReasonDialog() => showRescheduleReasonDialog(context);
 
   // ── Просмотр чека оплаты по тренировке ──
 
@@ -886,14 +824,14 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     final nextMonday = thisMonday.add(const Duration(days: 7));
     final nextSunday = nextMonday.add(const Duration(days: 6));
 
-    final thisWeekCount = allSchedules.where((s) {
+    final thisWeekCount = _sessionCount(allSchedules.where((s) {
       final local = _normalizeDate(s.scheduledAt.toLocal());
       final status = s.status.toLowerCase();
       return !local.isBefore(thisMonday) &&
           !local.isAfter(thisSunday) &&
           status != 'canceled' &&
           status != 'rescheduled';
-    }).length;
+    }));
 
     final fmt = DateFormat('d MMM', 'ru_RU');
     final nextWeekLabel =
@@ -1093,112 +1031,111 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 ),
                 SliverToBoxAdapter(
                   child: ValueListenableBuilder<Map<DateTime, List<Schedule>>>(
-                valueListenable: _eventsNotifier,
-                builder: (context, events, _) {
-                  return Container(
-                    margin: const EdgeInsets.fromLTRB(8, 4, 8, 0),
-                    child: TableCalendar(
-                      locale: 'ru_RU',
-                      firstDay: DateTime.utc(2020, 1, 1),
-                      lastDay: DateTime.utc(2030, 12, 31),
-                      focusedDay: _focusedDay,
-                      selectedDayPredicate: (day) =>
-                          isSameDay(_selectedDay, day),
-                      calendarFormat: _calendarFormat,
-                      availableCalendarFormats: const {
-                        CalendarFormat.month: 'Месяц',
-                        CalendarFormat.week: 'Неделя',
-                      },
-                      availableGestures:
-                      AvailableGestures.horizontalSwipe,
-                      headerStyle: const HeaderStyle(
-                        formatButtonVisible: false,
-                        titleCentered: true,
-                      ),
-                      startingDayOfWeek: StartingDayOfWeek.monday,
-                      eventLoader: _getEventsForDay,
-                      onDaySelected: (selectedDay, focusedDay) {
-                        setState(() {
-                          _selectedDay = selectedDay;
-                          _focusedDay = focusedDay;
-                        });
-                      },
-                      onFormatChanged: (format) {
-                        setState(() => _calendarFormat = format);
-                      },
-                      calendarStyle: const CalendarStyle(
-                        markersMaxCount: 0,
-                        outsideDaysVisible: false,
-                        todayDecoration: BoxDecoration(),
-                        selectedDecoration: BoxDecoration(),
-                        defaultDecoration: BoxDecoration(),
-                        weekendDecoration: BoxDecoration(),
-                      ),
-                      daysOfWeekStyle: const DaysOfWeekStyle(
-                        weekdayStyle:
-                        TextStyle(color: Colors.white),
-                        weekendStyle:
-                        TextStyle(color: Colors.white),
-                      ),
-                      calendarBuilders: CalendarBuilders(
-                        defaultBuilder: (context, day, focusedDay) {
-                          final now = DateTime.now();
-                          final normalized = _normalizeDate(day);
-                          final eventsCount = _eventsNotifier
-                              .value[normalized]
-                              ?.length ??
-                              0;
-                          final isFuture = !normalized
-                              .isBefore(_normalizeDate(now));
-                          return _buildDayCell(
-                            day: day,
-                            eventsCount: eventsCount,
-                            textColor: isFuture
-                                ? Theme.of(context)
-                                .colorScheme
-                                .surface
-                                : Theme.of(context)
-                                .colorScheme
-                                .outline,
-                          );
-                        },
-                        todayBuilder: (context, day, focusedDay) {
-                          return _buildDayCell(
-                            day: day,
-                            eventsCount: 0,
-                            textColor: Theme.of(context)
-                                .colorScheme
-                                .surface,
-                            border: Border.all(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .secondary,
-                              width: 1.5,
-                            ),
-                          );
-                        },
-                        selectedBuilder:
-                            (context, day, focusedDay) {
-                          return _buildDayCell(
-                            day: day,
-                            eventsCount: 0,
-                            textColor: Theme.of(context)
-                                .colorScheme
-                                .surface,
-                            bgColor: Theme.of(context)
-                                .colorScheme
-                                .secondary,
-                          );
-                        },
-                        outsideBuilder:
-                            (context, day, focusedDay) {
-                          return const SizedBox.shrink();
-                        },
-                      ),
-                    ),
-                  );
-                },
-                ),
+                    valueListenable: _eventsNotifier,
+                    builder: (context, events, _) {
+                      return Container(
+                        margin: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+                        child: TableCalendar(
+                          locale: 'ru_RU',
+                          firstDay: DateTime.utc(2020, 1, 1),
+                          lastDay: DateTime.utc(2030, 12, 31),
+                          focusedDay: _focusedDay,
+                          selectedDayPredicate: (day) =>
+                              isSameDay(_selectedDay, day),
+                          calendarFormat: _calendarFormat,
+                          availableCalendarFormats: const {
+                            CalendarFormat.month: 'Месяц',
+                            CalendarFormat.week: 'Неделя',
+                          },
+                          availableGestures:
+                          AvailableGestures.horizontalSwipe,
+                          headerStyle: const HeaderStyle(
+                            formatButtonVisible: false,
+                            titleCentered: true,
+                          ),
+                          startingDayOfWeek: StartingDayOfWeek.monday,
+                          eventLoader: _getEventsForDay,
+                          onDaySelected: (selectedDay, focusedDay) {
+                            setState(() {
+                              _selectedDay = selectedDay;
+                              _focusedDay = focusedDay;
+                            });
+                          },
+                          onFormatChanged: (format) {
+                            setState(() => _calendarFormat = format);
+                          },
+                          calendarStyle: const CalendarStyle(
+                            markersMaxCount: 0,
+                            outsideDaysVisible: false,
+                            todayDecoration: BoxDecoration(),
+                            selectedDecoration: BoxDecoration(),
+                            defaultDecoration: BoxDecoration(),
+                            weekendDecoration: BoxDecoration(),
+                          ),
+                          daysOfWeekStyle: const DaysOfWeekStyle(
+                            weekdayStyle:
+                            TextStyle(color: Colors.white),
+                            weekendStyle:
+                            TextStyle(color: Colors.white),
+                          ),
+                          calendarBuilders: CalendarBuilders(
+                            defaultBuilder: (context, day, focusedDay) {
+                              final now = DateTime.now();
+                              final normalized = _normalizeDate(day);
+                              final eventsCount = _sessionCount(
+                                  _eventsNotifier.value[normalized] ??
+                                      const <Schedule>[]);
+                              final isFuture = !normalized
+                                  .isBefore(_normalizeDate(now));
+                              return _buildDayCell(
+                                day: day,
+                                eventsCount: eventsCount,
+                                textColor: isFuture
+                                    ? Theme.of(context)
+                                    .colorScheme
+                                    .surface
+                                    : Theme.of(context)
+                                    .colorScheme
+                                    .outline,
+                              );
+                            },
+                            todayBuilder: (context, day, focusedDay) {
+                              return _buildDayCell(
+                                day: day,
+                                eventsCount: 0,
+                                textColor: Theme.of(context)
+                                    .colorScheme
+                                    .surface,
+                                border: Border.all(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .secondary,
+                                  width: 1.5,
+                                ),
+                              );
+                            },
+                            selectedBuilder:
+                                (context, day, focusedDay) {
+                              return _buildDayCell(
+                                day: day,
+                                eventsCount: 0,
+                                textColor: Theme.of(context)
+                                    .colorScheme
+                                    .surface,
+                                bgColor: Theme.of(context)
+                                    .colorScheme
+                                    .secondary,
+                              );
+                            },
+                            outsideBuilder:
+                                (context, day, focusedDay) {
+                              return const SizedBox.shrink();
+                            },
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                 ),
                 _buildScheduleSection(schedules),
                 SliverToBoxAdapter(
@@ -1259,7 +1196,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
 
     final dateFormatter = DateFormat('dd.MM.yyyy');
     final dateString = dateFormatter.format(_selectedDay!);
-    final count = filtered.length;
+    final count = _sessionCount(filtered);
+    _ensureGroupSessionsLoaded(filtered);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeLoadReceipts(filtered);
@@ -1302,173 +1240,479 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         .toLocal()
         .compareTo(b.scheduledAt.toLocal()));
 
-    return List<Widget>.generate(list.length, (index) {
-      final schedule = list[index];
-      final localDate = schedule.scheduledAt.toLocal();
-      final timeStr =
-          '${localDate.hour.toString().padLeft(2, '0')}:${localDate.minute.toString().padLeft(2, '0')}';
-      final isPast = localDate.isBefore(DateTime.now());
-      final rs = _resolvedStatus(schedule, isPast: isPast);
-      final isCanceled = rs == 'canceled';
-      final isRescheduled = rs == 'rescheduled';
-      final indicatorColor = isPast
-          ? Theme.of(context).colorScheme.outline
-          : Theme.of(context).colorScheme.secondary;
-
-      if (rs == 'rescheduled') {
-        debugPrint('WIDGET rescheduled: id=${schedule.id} rescheduledToAt=${schedule.rescheduledToAt}');
+    final sessions = _groupIntoSessions(list);
+    return List<Widget>.generate(sessions.length, (index) {
+      final entry = sessions[index];
+      final isLast = index == sessions.length - 1;
+      if (entry.first.groupSessionId != null) {
+        return _buildGroupItem(entry, isLast: isLast);
       }
+      return _buildSingleItem(entry.first, index, isLast: isLast);
+    });
+  }
 
-      return Padding(
-        padding:
-        const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(width: 60, child: Text(timeStr)),
-            Column(
-              children: [
-                Container(
-                  width: 16,
-                  height: 16,
-                  decoration: BoxDecoration(
-                    color: indicatorColor,
-                    shape: BoxShape.circle,
+  Widget _buildSingleItem(Schedule schedule, int index, {required bool isLast}) {
+    final localDate = schedule.scheduledAt.toLocal();
+    final timeStr =
+        '${localDate.hour.toString().padLeft(2, '0')}:${localDate.minute.toString().padLeft(2, '0')}';
+    final isPast = localDate.isBefore(DateTime.now());
+    final rs = _resolvedStatus(schedule, isPast: isPast);
+    final isCanceled = rs == 'canceled';
+    final isRescheduled = rs == 'rescheduled';
+    final indicatorColor = isPast
+        ? Theme.of(context).colorScheme.outline
+        : Theme.of(context).colorScheme.secondary;
+
+    if (rs == 'rescheduled') {
+      debugPrint('WIDGET rescheduled: id=${schedule.id} rescheduledToAt=${schedule.rescheduledToAt}');
+    }
+
+    return Padding(
+      padding:
+      const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 60, child: Text(timeStr)),
+          Column(
+            children: [
+              Container(
+                width: 16,
+                height: 16,
+                decoration: BoxDecoration(
+                  color: indicatorColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              if (!isLast)
+                SizedBox(
+                  height: 100,
+                  child: DottedLine(
+                    direction: Axis.vertical,
+                    dashColor: indicatorColor,
                   ),
                 ),
-                if (index != list.length - 1)
-                  SizedBox(
-                    height: 100,
-                    child: DottedLine(
-                      direction: Axis.vertical,
-                      dashColor: indicatorColor,
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Dismissible(
-                key: Key(schedule.id ?? index.toString()),
-                direction: (!isCanceled && !isRescheduled && !isPast)
-                    ? DismissDirection.endToStart
-                    : DismissDirection.none,
-                confirmDismiss: (_) async {
-                  await _confirmAction(schedule);
-                  return false;
-                },
-                background: Container(
-                  margin: const EdgeInsets.only(bottom: 4),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.error,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  alignment: Alignment.centerRight,
-                  padding: const EdgeInsets.only(right: 20),
-                  child: const Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.cancel_outlined,
-                          color: Colors.white, size: 28),
-                      SizedBox(height: 4),
-                      Text(
-                        'Действие',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
+            ],
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Dismissible(
+              key: Key(schedule.id ?? index.toString()),
+              direction: (!isCanceled && !isRescheduled && !isPast)
+                  ? DismissDirection.endToStart
+                  : DismissDirection.none,
+              confirmDismiss: (_) async {
+                await _confirmAction(schedule);
+                return false;
+              },
+              background: Container(
+                margin: const EdgeInsets.only(bottom: 4),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.error,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                alignment: Alignment.centerRight,
+                padding: const EdgeInsets.only(right: 20),
+                child: const Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.cancel_outlined,
+                        color: Colors.white, size: 28),
+                    SizedBox(height: 4),
+                    Text(
+                      'Действие',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
+              ),
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 4),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: backgroundColorByStatus(rs,
+                      forceGrey: false),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Клиент: ${clientById(schedule.clientId)}',
+                      style: TextStyle(
+                        color: textColorByStatus(rs),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _sessionTypeLabel(schedule),
+                      style: TextStyle(
+                        color:
+                        textColorByStatus(rs).withValues(alpha: 0.8),
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Icon(
+                          iconByStatus(rs),
+                          color: textColorByStatus(rs),
+                          size: 16,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _statusText(schedule, rs),
+                                softWrap: true,
+                                style: TextStyle(
+                                  color: textColorByStatus(rs),
+                                  fontSize: 12,
+                                ),
+                              ),
+                              if (rs == 'rescheduled' &&
+                                  schedule.rescheduledToAt != null) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  '→ ${DateFormat('dd.MM.yyyy HH:mm').format(schedule.rescheduledToAt!.toLocal())}',
+                                  style: TextStyle(
+                                    color: textColorByStatus(rs)
+                                        .withValues(alpha: 0.8),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        if (rs == 'paid' && schedule.id != null)
+                          InkWell(
+                            onTap: () => _showReceiptForBooking(schedule.id!),
+                            borderRadius: BorderRadius.circular(20),
+                            child: Padding(
+                              padding: const EdgeInsets.all(4),
+                              child: Icon(
+                                Icons.receipt_long,
+                                color: textColorByStatus(rs),
+                                size: 18,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ───── Групповое занятие: одна карточка на всех участников ─────
+
+  Widget _buildGroupItem(List<Schedule> members, {required bool isLast}) {
+    final first = members.first;
+    final gsId = first.groupSessionId!;
+    final localDate = first.scheduledAt.toLocal();
+    final timeStr =
+        '${localDate.hour.toString().padLeft(2, '0')}:${localDate.minute.toString().padLeft(2, '0')}';
+    final isPast = localDate.isBefore(DateTime.now());
+
+    final statuses = members.map((m) => _resolvedStatus(m, isPast: isPast)).toList();
+    final active = statuses.where((st) => st != 'canceled' && st != 'rescheduled').length;
+    final confirmed = statuses.where((st) => st == 'confirmed' || st == 'paid').length;
+    final paid = statuses.where((st) => st == 'paid').length;
+    final canceled = statuses.where((st) => st == 'canceled').length;
+    final allCanceled = active == 0;
+
+    // Цвет карточки: прошедшее / все отменили / все подтвердили / ждём ответа
+    final groupStatus = isPast
+        ? 'past'
+        : allCanceled
+        ? 'canceled'
+        : (confirmed == active ? 'confirmed' : 'scheduled');
+    final textColor = textColorByStatus(groupStatus);
+    final indicatorColor = isPast
+        ? Theme.of(context).colorScheme.outline
+        : Theme.of(context).colorScheme.secondary;
+
+    final summary = <String>[
+      if (!isPast && !allCanceled) 'Подтвердили: $confirmed из $active',
+      if (paid > 0) 'Оплатили: $paid',
+      if (canceled > 0) 'Отменили: $canceled',
+    ].join(' · ');
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 60, child: Text(timeStr)),
+          Column(
+            children: [
+              Container(
+                width: 16,
+                height: 16,
+                decoration: BoxDecoration(color: indicatorColor, shape: BoxShape.circle),
+              ),
+              if (!isLast)
+                SizedBox(
+                  height: 100,
+                  child: DottedLine(direction: Axis.vertical, dashColor: indicatorColor),
+                ),
+            ],
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Dismissible(
+              key: Key('group_$gsId'),
+              direction: (!isPast && !allCanceled)
+                  ? DismissDirection.endToStart
+                  : DismissDirection.none,
+              confirmDismiss: (_) async {
+                await _confirmGroupAction(gsId, members);
+                return false;
+              },
+              background: Container(
+                margin: const EdgeInsets.only(bottom: 4),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.error,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                alignment: Alignment.centerRight,
+                padding: const EdgeInsets.only(right: 20),
+                child: const Icon(Icons.cancel_outlined, color: Colors.white, size: 28),
+              ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _showGroupMembers(gsId, members, isPast: isPast),
                 child: Container(
                   margin: const EdgeInsets.only(bottom: 4),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: backgroundColorByStatus(rs,
-                        forceGrey: false),
+                    color: backgroundColorByStatus(groupStatus, forceGrey: false),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Клиент: ${clientById(schedule.clientId)}',
-                        style: TextStyle(
-                          color: textColorByStatus(rs),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _sessionTypeLabel(schedule),
-                        style: TextStyle(
-                          color:
-                          textColorByStatus(rs).withValues(alpha: 0.8),
-                          fontSize: 12,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
                       Row(
                         children: [
-                          Icon(
-                            iconByStatus(rs),
-                            color: textColorByStatus(rs),
-                            size: 16,
-                          ),
+                          Icon(Icons.groups_rounded, size: 18, color: textColor),
                           const SizedBox(width: 6),
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  textByStatus(rs),
-                                  softWrap: true,
-                                  style: TextStyle(
-                                    color: textColorByStatus(rs),
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                if (rs == 'rescheduled' &&
-                                    schedule.rescheduledToAt != null) ...[
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '→ ${DateFormat('dd.MM.yyyy HH:mm').format(schedule.rescheduledToAt!.toLocal())}',
-                                    style: TextStyle(
-                                      color: textColorByStatus(rs)
-                                          .withValues(alpha: 0.8),
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ],
+                            child: Text(
+                              'Группа «${_groupNameOf(gsId)}»',
+                              style: TextStyle(color: textColor, fontWeight: FontWeight.w600),
                             ),
                           ),
-                          if (rs == 'paid' && schedule.id != null)
-                            InkWell(
-                              onTap: () => _showReceiptForBooking(schedule.id!),
-                              borderRadius: BorderRadius.circular(20),
-                              child: Padding(
-                                padding: const EdgeInsets.all(4),
-                                child: Icon(
-                                  Icons.receipt_long,
-                                  color: textColorByStatus(rs),
-                                  size: 18,
-                                ),
-                              ),
-                            ),
+                          Text(
+                            '${members.length} уч.',
+                            style: TextStyle(color: textColor.withValues(alpha: 0.8), fontSize: 12),
+                          ),
                         ],
                       ),
+                      const SizedBox(height: 4),
+                      Text(
+                        members.map((m) => clientById(m.clientId)).join(', '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: textColor.withValues(alpha: 0.8), fontSize: 12),
+                      ),
+                      if (summary.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(summary, style: TextStyle(color: textColor, fontSize: 12)),
+                      ],
                     ],
                   ),
                 ),
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Участники группового занятия со статусами; действие по каждому —
+  /// через тот же диалог, что и для индивидуальной тренировки.
+  Future<void> _showGroupMembers(String gsId, List<Schedule> members, {required bool isPast}) {
+    return showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          children: [
+            Text(
+              'Группа «${_groupNameOf(gsId)}»',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            for (final m in members)
+              Builder(builder: (_) {
+                final rs = _resolvedStatus(m, isPast: isPast);
+                final canAct = !isPast && rs != 'canceled' && rs != 'rescheduled';
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(iconByStatus(rs), color: textColorByStatus(rs)),
+                  title: Text(clientById(m.clientId)),
+                  subtitle: Text(_statusText(m, rs), style: const TextStyle(fontSize: 12)),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (rs == 'paid' && m.id != null)
+                        IconButton(
+                          icon: const Icon(Icons.receipt_long, size: 20),
+                          onPressed: () => _showReceiptForBooking(m.id!),
+                        ),
+                      if (canAct)
+                        IconButton(
+                          icon: const Icon(Icons.more_vert, size: 20),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _confirmAction(m);
+                          },
+                        ),
+                    ],
+                  ),
+                );
+              }),
           ],
         ),
+      ),
+    );
+  }
+
+  Future<void> _confirmGroupAction(String gsId, List<Schedule> members) async {
+    final action = await showActionDialog<String>(
+      context: context,
+      title: 'Группа «${_groupNameOf(gsId)}»',
+      message: 'Действие применится ко всем участникам. '
+          'Перенести или отменить тренировку отдельному участнику можно, '
+          'нажав на карточку занятия.',
+      options: const [
+        ActionDialogOption(
+          value: 'reschedule',
+          label: 'Перенести всех',
+          icon: Icons.event_repeat,
+          tone: ActionTone.primary,
+        ),
+        ActionDialogOption(
+          value: 'cancel',
+          label: 'Отменить для всех',
+          icon: Icons.event_busy,
+          tone: ActionTone.danger,
+        ),
+        ActionDialogOption(
+          value: 'delete',
+          label: 'Удалить',
+          icon: Icons.delete_outline,
+          tone: ActionTone.dangerSubtle,
+        ),
+      ],
+    );
+    if (action == null || !mounted) return;
+
+    if (action == 'reschedule') {
+      await _rescheduleGroup(gsId, members);
+      return;
+    }
+
+    final ds = GetIt.instance<SupabaseDataSource>();
+    try {
+      if (action == 'cancel') {
+        await ds.cancelGroupSession(gsId);
+      } else if (action == 'delete') {
+        await ds.deleteGroupSession(gsId);
+      }
+      if (!mounted) return;
+      context.read<ScheduleBloc>().add(ResubscribeSchedules(trainerId));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(action == 'cancel'
+              ? 'Групповая тренировка отменена'
+              : 'Групповая тренировка удалена'),
+        ),
       );
-    });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
+  Future<void> _rescheduleGroup(String gsId, List<Schedule> members) async {
+    final active = members.where((m) => m.bookingState == 'scheduled').toList();
+    if (active.isEmpty) return;
+
+    final picked = await _pickNewDateTime(active.first.scheduledAt.toLocal());
+    if (!mounted || picked == null) return;
+
+    final user = GetIt.instance<UserProvider>().user!;
+    final newLocal = DateTime(picked.$1.year, picked.$1.month, picked.$1.day,
+        picked.$2.hour, picked.$2.minute);
+    final newUtc = tz.TZDateTime.from(newLocal, tz.getLocation(user.timezone)).toUtc();
+
+    final hoursUntil =
+        active.first.scheduledAt.difference(DateTime.now().toUtc()).inMinutes / 60.0;
+    String? reason;
+    if (hoursUntil < 24) {
+      reason = await _showReasonDialog();
+      if (!mounted || reason == null) return;
+    }
+
+    try {
+      final result = await GetIt.instance<SupabaseDataSource>().rescheduleGroupSession(
+        groupSessionId: gsId,
+        newScheduledAtUtc: newUtc,
+        cancellationReason: reason,
+      );
+      if (!mounted) return;
+
+      if (result['success'] != true) {
+        final error = result['error'] as String? ?? 'unknown';
+        final msg = switch (error) {
+          'cancellation_reason_required' => 'Укажите причину переноса — до тренировки менее 24 часов',
+          'new_time_in_past' => 'Новое время уже прошло',
+          'nothing_to_reschedule' => 'Нет участников с запланированной тренировкой',
+          'group_session_not_found' => 'Групповая тренировка не найдена',
+          _ => 'Ошибка переноса: $error',
+        };
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+        return;
+      }
+
+      final moved = result['moved'] as int? ?? 0;
+      final failed = (result['failed'] as List? ?? const [])
+          .map((e) => (e as Map)['name'] as String? ?? '')
+          .where((n) => n.isNotEmpty)
+          .toList();
+
+      context.read<ScheduleBloc>().add(ResubscribeSchedules(trainerId));
+      _loadGroupSessions();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: Duration(seconds: failed.isEmpty ? 3 : 6),
+          content: Text(failed.isEmpty
+              ? 'Групповая тренировка перенесена · участников: $moved'
+              : 'Перенесено участников: $moved. Не удалось: ${failed.join(', ')}'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
   }
 }

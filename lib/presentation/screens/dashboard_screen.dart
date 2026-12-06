@@ -1,6 +1,7 @@
-import 'package:flutter/cupertino.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
+import 'package:formeo/ui/widgets/action_dialog.dart';
+import 'package:formeo/ui/widgets/schedule_dialogs.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:dotted_line/dotted_line.dart';
 import 'package:get_it/get_it.dart';
@@ -70,6 +71,13 @@ class _TodayScheduleScreenState extends State<TodayScheduleScreen> {
   final Map<String, String?> _receiptPaths = {};
   final Set<String> _loadedReceiptBookingIds = {};
 
+  // ── Групповые занятия: group_session_id -> {group_id, group_name} ──
+  Map<String, Map<String, dynamic>> _groupSessions = {};
+  bool _groupSessionsLoading = false;
+  // id групповых занятий, для которых уже запрашивали названия —
+  // чтобы не зациклиться, если какое-то занятие не находится
+  final Set<String> _groupSessionsRequested = {};
+
   bool get _shouldShowReport => _currentDay.weekday == DateTime.monday;
 
   @override
@@ -104,6 +112,8 @@ class _TodayScheduleScreenState extends State<TodayScheduleScreen> {
     if (_shouldShowReport && _weeklyReport == null) {
       _loadWeeklyReport();
     }
+
+    _loadGroupSessions();
 
     // Показываем bottom sheet с демо-клиентами при первом входе
     _maybeShowDemoSheet();
@@ -171,6 +181,67 @@ class _TodayScheduleScreenState extends State<TodayScheduleScreen> {
     } catch (e) {
       // Цены не критичны
     }
+  }
+
+  // ───── Групповые занятия ─────
+
+  Future<void> _loadGroupSessions() async {
+    if (_groupSessionsLoading) return;
+    _groupSessionsLoading = true;
+    try {
+      final map = await GetIt.instance<SupabaseDataSource>().fetchGroupSessions(trainerId);
+      if (mounted) setState(() => _groupSessions = map);
+    } finally {
+      _groupSessionsLoading = false;
+    }
+  }
+
+  /// Догружает названия групп, если на сегодня появилось новое групповое занятие.
+  void _ensureGroupSessionsLoaded(List<Schedule> schedules) {
+    final unknown = schedules
+        .map((s) => s.groupSessionId)
+        .whereType<String>()
+        .where((id) => !_groupSessions.containsKey(id) && !_groupSessionsRequested.contains(id))
+        .toSet();
+    if (unknown.isNotEmpty) {
+      _groupSessionsRequested.addAll(unknown);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadGroupSessions());
+    }
+  }
+
+  String _groupNameOf(String groupSessionId) =>
+      _groupSessions[groupSessionId]?['group_name'] as String? ?? 'Группа';
+
+  /// Ключ занятия: у группового — id группового занятия, у индивидуального — id записи.
+  String _sessionKey(Schedule s) => s.groupSessionId ?? s.id ?? s.hashCode.toString();
+
+  /// Количество занятий: групповое занятие считается одним, сколько бы
+  /// в нём ни было участников.
+  int _sessionCount(Iterable<Schedule> schedules) =>
+      schedules.map(_sessionKey).toSet().length;
+
+  /// Количество занятий, где хотя бы у одного участника статус [status].
+  int _sessionCountWithStatus(List<Schedule> schedules, String status) =>
+      _sessionCount(schedules.where((s) => s.status.toLowerCase() == status));
+
+  /// Разбивает записи дня на «занятия»: индивидуальная запись — одно занятие,
+  /// записи одного группового занятия — одно занятие из нескольких участников.
+  List<List<Schedule>> _groupIntoSessions(List<Schedule> sorted) {
+    final result = <List<Schedule>>[];
+    final byGroup = <String, List<Schedule>>{};
+    for (final s in sorted) {
+      final gs = s.groupSessionId;
+      if (gs == null) {
+        result.add([s]);
+      } else if (byGroup.containsKey(gs)) {
+        byGroup[gs]!.add(s);
+      } else {
+        final members = <Schedule>[s];
+        byGroup[gs] = members;
+        result.add(members);
+      }
+    }
+    return result;
   }
 
   // ───── Загрузка отчёта ─────
@@ -246,11 +317,10 @@ class _TodayScheduleScreenState extends State<TodayScheduleScreen> {
       return !d.isBefore(lastMonday) && !d.isAfter(lastSunday);
     }).toList();
 
-    final completed = lastWeek
-        .where((s) =>
+    // Групповое занятие — одно занятие, сколько бы в нём ни было участников
+    final completed = _sessionCount(lastWeek.where((s) =>
     s.status.toLowerCase() == 'completed' ||
-        s.status.toLowerCase() == 'confirmed')
-        .length;
+        s.status.toLowerCase() == 'confirmed'));
 
     final confirmed = lastWeek
         .where((s) => s.status.toLowerCase() == 'confirmed')
@@ -321,6 +391,16 @@ class _TodayScheduleScreenState extends State<TodayScheduleScreen> {
   String _formatDate(DateTime date) {
     final formatter = DateFormat('d MMMM, EEEE', 'ru_RU');
     return formatter.format(date);
+  }
+
+  /// Текст статуса с учётом режима «Без напоминаний»: такой клиент
+  /// ничего не подтверждает — подтверждение ставится автоматически.
+  String _statusText(Schedule s, String rs) {
+    final noReminders =
+    clientsList.any((c) => c.id == s.clientId && c.remindersDisabled);
+    if (noReminders && rs == 'confirmed') return 'Без напоминаний · подтверждено автоматически';
+    if (noReminders && rs == 'paid') return 'Без напоминаний · оплачено';
+    return textByStatus(rs);
   }
 
   String clientById(String clientId) {
@@ -829,28 +909,24 @@ class _TodayScheduleScreenState extends State<TodayScheduleScreen> {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
                   _maybeLoadReceipts(todaySchedules);
                 });
+                _ensureGroupSessionsLoaded(todaySchedules);
 
-                final total = todaySchedules.length;
+                // Считаем занятия, а не записи: групповое занятие — одно,
+                // и оно попадает в счётчик статуса, если этот статус есть
+                // хотя бы у одного участника.
+                final total = _sessionCount(todaySchedules);
 
-                final needsAttention = todaySchedules
-                    .where((s) =>
-                s.status.toLowerCase() == 'scheduled' ||
-                    s.status.toLowerCase() == 'no_response')
-                    .length;
+                final unconfirmedCount =
+                _sessionCountWithStatus(todaySchedules, 'scheduled');
 
-                final noResponseCount = todaySchedules
-                    .where(
-                        (s) => s.status.toLowerCase() == 'no_response')
-                    .length;
+                final noResponseCount =
+                _sessionCountWithStatus(todaySchedules, 'no_response');
 
-                final canceled = todaySchedules
-                    .where((s) => s.status.toLowerCase() == 'canceled')
-                    .length;
+                final canceled =
+                _sessionCountWithStatus(todaySchedules, 'canceled');
 
-                final rescheduled = todaySchedules
-                    .where(
-                        (s) => s.status.toLowerCase() == 'rescheduled')
-                    .length;
+                final rescheduled =
+                _sessionCountWithStatus(todaySchedules, 'rescheduled');
 
                 final expectedRevenue =
                 _calculateExpectedRevenue(todaySchedules);
@@ -859,12 +935,18 @@ class _TodayScheduleScreenState extends State<TodayScheduleScreen> {
                 // цена разового занятия.
                 final hasPrices = _singlePrice != null;
 
+                // Групповое занятие показываем целиком, если статус фильтра
+                // есть хотя бы у одного участника.
+                final matchedKeys = todaySchedules
+                    .where((s) => s.status.toLowerCase() == _statusFilter)
+                    .map(_sessionKey)
+                    .toSet();
                 final filtered = _statusFilter == 'all'
                     ? todaySchedules
                     : todaySchedules
-                    .where((s) =>
-                s.status.toLowerCase() == _statusFilter)
+                    .where((s) => matchedKeys.contains(_sessionKey(s)))
                     .toList();
+                final sessions = _groupIntoSessions(filtered);
 
                 final enrichedReport = _weeklyReport != null
                     ? _enrichReport(_weeklyReport!, schedules)
@@ -932,7 +1014,7 @@ class _TodayScheduleScreenState extends State<TodayScheduleScreen> {
                               child: Text(
                                 _buildStatusSummary(
                                   total: total,
-                                  needsAttention: needsAttention,
+                                  unconfirmed: unconfirmedCount,
                                   noResponseCount: noResponseCount,
                                 ),
                                 style: Theme.of(context)
@@ -991,11 +1073,11 @@ class _TodayScheduleScreenState extends State<TodayScheduleScreen> {
                               runSpacing: 8,
                               children: [
                                 _filterChip('Все', 'all', total),
-                                if (needsAttention - noResponseCount > 0)
+                                if (unconfirmedCount > 0)
                                   _filterChip(
                                     'Не подтверждены',
                                     'scheduled',
-                                    needsAttention - noResponseCount,
+                                    unconfirmedCount,
                                   ),
                                 if (noResponseCount > 0)
                                   _filterChip(
@@ -1023,7 +1105,7 @@ class _TodayScheduleScreenState extends State<TodayScheduleScreen> {
 
                     // ───── Список ─────
                     Expanded(
-                      child: filtered.isEmpty
+                      child: sessions.isEmpty
                           ? Center(
                         child: Column(
                           mainAxisAlignment:
@@ -1057,12 +1139,19 @@ class _TodayScheduleScreenState extends State<TodayScheduleScreen> {
                           : ListView.builder(
                         padding: const EdgeInsets.symmetric(
                             vertical: 16),
-                        itemCount: filtered.length,
+                        itemCount: sessions.length,
                         itemBuilder: (context, index) {
+                          final entry = sessions[index];
+                          if (entry.first.groupSessionId != null) {
+                            return _buildGroupItem(
+                              entry,
+                              isLast: index == sessions.length - 1,
+                            );
+                          }
                           return _buildScheduleItem(
-                            filtered[index],
+                            entry.first,
                             index,
-                            filtered.length,
+                            sessions.length,
                           );
                         },
                       ),
@@ -1075,22 +1164,23 @@ class _TodayScheduleScreenState extends State<TodayScheduleScreen> {
         )); // Scaffold + BlocListener
   }
 
+  /// [unconfirmed] и [noResponseCount] — число занятий (групповое занятие
+  /// считается одним, если хотя бы один участник в этом статусе).
   String _buildStatusSummary({
     required int total,
-    required int needsAttention,
+    required int unconfirmed,
     required int noResponseCount,
   }) {
-    if (needsAttention == 0) {
+    if (unconfirmed == 0 && noResponseCount == 0) {
       return '${_pluralizeSession(total)} · без проблем';
     }
-    if (noResponseCount > 0 && needsAttention == noResponseCount) {
-      return '${_pluralizeSession(total)} · $noResponseCount не ответили';
+    if (unconfirmed == 0) {
+      return '${_pluralizeSession(total)} · $noResponseCount без ответа';
     }
     if (noResponseCount > 0) {
-      final unconfirmed = needsAttention - noResponseCount;
-      return '${_pluralizeSession(total)} · $unconfirmed не подтверждены, $noResponseCount не ответили';
+      return '${_pluralizeSession(total)} · $unconfirmed не подтверждены, $noResponseCount без ответа';
     }
-    return '${_pluralizeSession(total)} · $needsAttention не подтверждены';
+    return '${_pluralizeSession(total)} · $unconfirmed не подтверждены';
   }
 
   Widget _filterChip(String label, String value, int count) {
@@ -1177,36 +1267,30 @@ class _TodayScheduleScreenState extends State<TodayScheduleScreen> {
   }
 
   Future<void> _confirmAction(Schedule schedule) async {
-    final action = await showDialog<String>(
+    final action = await showActionDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Что сделать с тренировкой?'),
-        content: Text('Тренировка клиента ${clientById(schedule.clientId)}'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, null),
-            child: const Text('Назад'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, 'reschedule'),
-            child: const Text('Перенести'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, 'cancel'),
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.error,
-            ),
-            child: const Text('Отменить'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, 'delete'),
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.error,
-            ),
-            child: const Text('Удалить'),
-          ),
-        ],
-      ),
+      title: 'Что сделать с тренировкой?',
+      message: 'Тренировка клиента ${clientById(schedule.clientId)}',
+      options: const [
+        ActionDialogOption(
+          value: 'reschedule',
+          label: 'Перенести',
+          icon: Icons.event_repeat,
+          tone: ActionTone.primary,
+        ),
+        ActionDialogOption(
+          value: 'cancel',
+          label: 'Отменить тренировку',
+          icon: Icons.event_busy,
+          tone: ActionTone.danger,
+        ),
+        ActionDialogOption(
+          value: 'delete',
+          label: 'Удалить',
+          icon: Icons.delete_outline,
+          tone: ActionTone.dangerSubtle,
+        ),
+      ],
     );
 
     if (!mounted) return;
@@ -1222,129 +1306,18 @@ class _TodayScheduleScreenState extends State<TodayScheduleScreen> {
   }
 
   Future<void> _showReschedulePicker(Schedule schedule) async {
-    final originalLocal = schedule.scheduledAt.toLocal();
-    DateTime pickedDate =
-    DateTime(originalLocal.year, originalLocal.month, originalLocal.day);
-    TimeOfDay pickedTime =
-    TimeOfDay(hour: originalLocal.hour, minute: originalLocal.minute);
+    final picked = await _pickNewDateTime(schedule.scheduledAt.toLocal());
+    if (!mounted || picked == null) return;
+    final (pickedDate, pickedTime) = picked;
+    await _applyReschedule(schedule, pickedDate, pickedTime);
+  }
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) {
-          final dateStr =
-              '${pickedDate.day.toString().padLeft(2, '0')}.${pickedDate.month.toString().padLeft(2, '0')}.${pickedDate.year}';
-          final timeStr =
-              '${pickedTime.hour.toString().padLeft(2, '0')}:${pickedTime.minute.toString().padLeft(2, '0')}';
+  /// Диалог выбора новой даты и времени. Возвращает (дата, время) или null.
+  Future<(DateTime, TimeOfDay)?> _pickNewDateTime(DateTime originalLocal) =>
+      showReschedulePickerDialog(context, originalLocal);
 
-          return AlertDialog(
-            title: const Text('Перенести тренировку'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.calendar_today),
-                  title: Text(dateStr),
-                  onTap: () async {
-                    final today = DateTime.now();
-                    final first =
-                    DateTime(today.year, today.month, today.day);
-                    final d = await showDatePicker(
-                      context: ctx,
-                      initialDate:
-                      pickedDate.isBefore(first) ? first : pickedDate,
-                      firstDate: first,
-                      lastDate: DateTime(2100),
-                    );
-                    if (d != null) setS(() => pickedDate = d);
-                  },
-                ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.access_time),
-                  title: Text(timeStr),
-                  onTap: () async {
-                    TimeOfDay tempTime = pickedTime;
-                    await showDialog(
-                      context: ctx,
-                      builder: (dialogCtx) => StatefulBuilder(
-                        builder: (dialogCtx, setD) => AlertDialog(
-                          contentPadding: EdgeInsets.zero,
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16)),
-                          content: SizedBox(
-                            height: 240,
-                            width: 300,
-                            child: Column(
-                              children: [
-                                Expanded(
-                                  child: CupertinoTheme(
-                                    data: const CupertinoThemeData(
-                                        brightness: Brightness.light),
-                                    child: CupertinoDatePicker(
-                                      mode: CupertinoDatePickerMode.time,
-                                      use24hFormat: true,
-                                      initialDateTime: DateTime(
-                                        2025, 1, 1,
-                                        pickedTime.hour,
-                                        pickedTime.minute,
-                                      ),
-                                      onDateTimeChanged: (dt) {
-                                        tempTime = TimeOfDay(
-                                            hour: dt.hour, minute: dt.minute);
-                                      },
-                                    ),
-                                  ),
-                                ),
-                                const Divider(height: 1),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: TextButton(
-                                        onPressed: () =>
-                                            Navigator.pop(dialogCtx),
-                                        child: const Text('Отмена'),
-                                      ),
-                                    ),
-                                    Expanded(
-                                      child: TextButton(
-                                        onPressed: () {
-                                          setS(() => pickedTime = tempTime);
-                                          Navigator.pop(dialogCtx);
-                                        },
-                                        child: const Text('ОК'),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Отмена'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Перенести'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-
-    if (!mounted || confirmed != true) return;
-
+  Future<void> _applyReschedule(
+      Schedule schedule, DateTime pickedDate, TimeOfDay pickedTime) async {
     final user = GetIt.instance<UserProvider>().user!;
     final location = tz.getLocation(user.timezone);
     final newLocal = DateTime(
@@ -1415,52 +1388,7 @@ class _TodayScheduleScreenState extends State<TodayScheduleScreen> {
   }
 
   /// Диалог для ввода причины переноса (обязателен при < 24h)
-  Future<String?> _showReasonDialog() async {
-    final controller = TextEditingController();
-    return showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Причина переноса'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'До тренировки менее 24 часов — укажите причину переноса.',
-              style: TextStyle(
-                fontSize: 13,
-                color: Theme.of(ctx).colorScheme.outline,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                hintText: 'Например: заболел, форс-мажор...',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, null),
-            child: const Text('Отмена'),
-          ),
-          TextButton(
-            onPressed: () {
-              final reason = controller.text.trim();
-              if (reason.isEmpty) return;
-              Navigator.pop(ctx, reason);
-            },
-            child: const Text('Подтвердить'),
-          ),
-        ],
-      ),
-    );
-  }
+  Future<String?> _showReasonDialog() => showRescheduleReasonDialog(context);
 
   // ── Просмотр чека оплаты по тренировке ──
 
@@ -1662,7 +1590,7 @@ class _TodayScheduleScreenState extends State<TodayScheduleScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                textByStatus(rs),
+                                _statusText(schedule, rs),
                                 style: TextStyle(
                                   color: textColorByStatus(rs),
                                   fontSize: 12,
@@ -1730,6 +1658,362 @@ class _TodayScheduleScreenState extends State<TodayScheduleScreen> {
         ],
       ),
     );
+  }
+
+  // ───── Групповое занятие: одна карточка на всех участников ─────
+
+  Widget _buildGroupItem(List<Schedule> members, {required bool isLast}) {
+    final first = members.first;
+    final gsId = first.groupSessionId!;
+    final localDate = first.scheduledAt.toLocal();
+    final timeStr =
+        '${localDate.hour.toString().padLeft(2, '0')}:${localDate.minute.toString().padLeft(2, '0')}';
+    final isPast = localDate.isBefore(DateTime.now());
+
+    final statuses = members.map((m) => _resolvedStatus(m, isPast: isPast)).toList();
+    final active = statuses.where((st) => st != 'canceled' && st != 'rescheduled').length;
+    final confirmed = statuses.where((st) => st == 'confirmed' || st == 'paid').length;
+    final paid = statuses.where((st) => st == 'paid').length;
+    final canceled = statuses.where((st) => st == 'canceled').length;
+    final urgent = statuses.where((st) => st == 'urgent').length;
+    final allCanceled = active == 0;
+
+    // Цвет карточки: прошедшее / все отменили / все подтвердили /
+    // кто-то не ответил за 8 ч / ждём ответа
+    final groupStatus = isPast
+        ? 'past'
+        : allCanceled
+        ? 'canceled'
+        : confirmed == active
+        ? 'confirmed'
+        : urgent > 0
+        ? 'urgent'
+        : 'scheduled';
+    final textColor = textColorByStatus(groupStatus);
+    final indicatorColor = isPast
+        ? Theme.of(context).colorScheme.outline
+        : Theme.of(context).colorScheme.secondary;
+
+    final summary = <String>[
+      if (!isPast && !allCanceled) 'Подтвердили: $confirmed из $active',
+      if (paid > 0) 'Оплатили: $paid',
+      if (canceled > 0) 'Отменили: $canceled',
+    ].join(' · ');
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 60,
+            child: Text(timeStr, style: Theme.of(context).textTheme.bodyMedium),
+          ),
+          Column(
+            children: [
+              Container(
+                width: 16,
+                height: 16,
+                decoration: BoxDecoration(color: indicatorColor, shape: BoxShape.circle),
+              ),
+              if (!isLast)
+                SizedBox(
+                  height: 116,
+                  child: DottedLine(direction: Axis.vertical, dashColor: indicatorColor),
+                ),
+            ],
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Dismissible(
+              key: Key('group_$gsId'),
+              direction: (!isPast && !allCanceled)
+                  ? DismissDirection.endToStart
+                  : DismissDirection.none,
+              confirmDismiss: (_) async {
+                await _confirmGroupAction(gsId, members);
+                return false;
+              },
+              background: Container(
+                margin: const EdgeInsets.only(bottom: 16),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.error,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                alignment: Alignment.centerRight,
+                padding: const EdgeInsets.only(right: 20),
+                child: const Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.cancel_outlined, color: Colors.white, size: 28),
+                    SizedBox(height: 4),
+                    Text(
+                      'Действие',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 16),
+                child: Material(
+                  color: backgroundColorByStatus(groupStatus, forceGrey: false),
+                  borderRadius: BorderRadius.circular(8),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _showGroupMembers(gsId, members, isPast: isPast),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.groups_rounded, size: 18, color: textColor),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'Группа «${_groupNameOf(gsId)}»',
+                                  style: TextStyle(color: textColor, fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                              Text(
+                                '${members.length} уч.',
+                                style: TextStyle(
+                                    color: textColor.withValues(alpha: 0.8), fontSize: 12),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            members.map((m) => clientById(m.clientId)).join(', '),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                color: textColor.withValues(alpha: 0.8), fontSize: 12),
+                          ),
+                          if (summary.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Icon(iconByStatus(groupStatus), color: textColor, size: 16),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(summary,
+                                      style: TextStyle(color: textColor, fontSize: 12)),
+                                ),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: 4),
+                          Text(
+                            'Нажмите, чтобы открыть участников',
+                            style: TextStyle(
+                                color: textColor.withValues(alpha: 0.6), fontSize: 11),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Участники группового занятия со статусами. По каждому участнику:
+  /// чек, «Открыть тренировку» и действие (перенос/отмена) — тем же
+  /// диалогом, что и для индивидуальной тренировки.
+  Future<void> _showGroupMembers(String gsId, List<Schedule> members, {required bool isPast}) {
+    return showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          children: [
+            Text(
+              'Группа «${_groupNameOf(gsId)}»',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            for (final m in members)
+              Builder(builder: (_) {
+                final rs = _resolvedStatus(m, isPast: isPast);
+                final canAct = !isPast && rs != 'canceled' && rs != 'rescheduled';
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(iconByStatus(rs), color: textColorByStatus(rs)),
+                  title: Text(clientById(m.clientId)),
+                  subtitle: Text(
+                    '${_statusText(m, rs)}\n${_sessionTypeLabel(m)}',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  isThreeLine: true,
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (rs == 'paid' && m.id != null)
+                        IconButton(
+                          tooltip: 'Посмотреть чек',
+                          icon: const Icon(Icons.receipt_long, size: 20),
+                          onPressed: () => _showReceiptForBooking(m.id!),
+                        ),
+                      if (_canLogWorkout(m, rs))
+                        IconButton(
+                          tooltip: 'Открыть тренировку',
+                          icon: const Icon(Icons.fitness_center, size: 20),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            context.pushNamed('workoutLog', extra: m);
+                          },
+                        ),
+                      if (canAct)
+                        IconButton(
+                          tooltip: 'Перенести или отменить',
+                          icon: const Icon(Icons.more_vert, size: 20),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _confirmAction(m);
+                          },
+                        ),
+                    ],
+                  ),
+                );
+              }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmGroupAction(String gsId, List<Schedule> members) async {
+    final action = await showActionDialog<String>(
+      context: context,
+      title: 'Группа «${_groupNameOf(gsId)}»',
+      message: 'Действие применится ко всем участникам. '
+          'Перенести или отменить тренировку отдельному участнику можно, '
+          'нажав на карточку занятия.',
+      options: const [
+        ActionDialogOption(
+          value: 'reschedule',
+          label: 'Перенести всех',
+          icon: Icons.event_repeat,
+          tone: ActionTone.primary,
+        ),
+        ActionDialogOption(
+          value: 'cancel',
+          label: 'Отменить для всех',
+          icon: Icons.event_busy,
+          tone: ActionTone.danger,
+        ),
+        ActionDialogOption(
+          value: 'delete',
+          label: 'Удалить',
+          icon: Icons.delete_outline,
+          tone: ActionTone.dangerSubtle,
+        ),
+      ],
+    );
+    if (action == null || !mounted) return;
+
+    if (action == 'reschedule') {
+      await _rescheduleGroup(gsId, members);
+      return;
+    }
+
+    final ds = GetIt.instance<SupabaseDataSource>();
+    try {
+      if (action == 'cancel') {
+        await ds.cancelGroupSession(gsId);
+      } else if (action == 'delete') {
+        await ds.deleteGroupSession(gsId);
+      }
+      if (!mounted) return;
+      context.read<ScheduleBloc>().add(ResubscribeSchedules(trainerId));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(action == 'cancel'
+              ? 'Групповая тренировка отменена'
+              : 'Групповая тренировка удалена'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
+  Future<void> _rescheduleGroup(String gsId, List<Schedule> members) async {
+    final active = members.where((m) => m.bookingState == 'scheduled').toList();
+    if (active.isEmpty) return;
+
+    final picked = await _pickNewDateTime(active.first.scheduledAt.toLocal());
+    if (!mounted || picked == null) return;
+
+    final user = GetIt.instance<UserProvider>().user!;
+    final newLocal = DateTime(picked.$1.year, picked.$1.month, picked.$1.day,
+        picked.$2.hour, picked.$2.minute);
+    final newUtc = tz.TZDateTime.from(newLocal, tz.getLocation(user.timezone)).toUtc();
+
+    final hoursUntil =
+        active.first.scheduledAt.difference(DateTime.now().toUtc()).inMinutes / 60.0;
+    String? reason;
+    if (hoursUntil < 24) {
+      reason = await _showReasonDialog();
+      if (!mounted || reason == null) return;
+    }
+
+    try {
+      final result = await GetIt.instance<SupabaseDataSource>().rescheduleGroupSession(
+        groupSessionId: gsId,
+        newScheduledAtUtc: newUtc,
+        cancellationReason: reason,
+      );
+      if (!mounted) return;
+
+      if (result['success'] != true) {
+        final error = result['error'] as String? ?? 'unknown';
+        final msg = switch (error) {
+          'cancellation_reason_required' => 'Укажите причину переноса — до тренировки менее 24 часов',
+          'new_time_in_past' => 'Новое время уже прошло',
+          'nothing_to_reschedule' => 'Нет участников с запланированной тренировкой',
+          'group_session_not_found' => 'Групповая тренировка не найдена',
+          _ => 'Ошибка переноса: $error',
+        };
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+        return;
+      }
+
+      final moved = result['moved'] as int? ?? 0;
+      final failed = (result['failed'] as List? ?? const [])
+          .map((e) => (e as Map)['name'] as String? ?? '')
+          .where((n) => n.isNotEmpty)
+          .toList();
+
+      context.read<ScheduleBloc>().add(ResubscribeSchedules(trainerId));
+      _loadGroupSessions();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: Duration(seconds: failed.isEmpty ? 3 : 6),
+          content: Text(failed.isEmpty
+              ? 'Групповая тренировка перенесена · участников: $moved'
+              : 'Перенесено участников: $moved. Не удалось: ${failed.join(', ')}'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
   }
 }
 

@@ -10,7 +10,9 @@ enum InvitationCardStyle {
   /// Тёмный фон онбординга (белый текст, QR в белой плашке).
   onDark,
 
-  /// Внутри диалога — цвета берутся из темы.
+  /// Внутри диалога. Диалоги в приложении тёмные (colorLightBlue), поэтому
+  /// оформление совпадает с [onDark]: раньше цвета брались из темы
+  /// (onSurface = тёмно-синий) и текст сливался с фоном диалога.
   themed,
 }
 
@@ -43,7 +45,8 @@ class InvitationQrCard extends StatefulWidget {
 class _InvitationQrCardState extends State<InvitationQrCard> {
   late Messenger _messenger = InvitationQrCard.lastSelected;
 
-  bool get _onDark => widget.style == InvitationCardStyle.onDark;
+  // Оба варианта показываются на тёмной поверхности → светлый текст.
+  bool get _onDark => true;
 
   String get _url => _messenger.inviteUrl(widget.token);
 
@@ -59,7 +62,8 @@ class _InvitationQrCardState extends State<InvitationQrCard> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textColor = _onDark ? AppColors.colorWhite : scheme.onSurface;
-    final mutedColor = textColor.withValues(alpha: 0.65);
+    // Подпись под QR: светло-серый ≈7:1 на colorLightBlue (было белый 65% ≈ 3.5:1)
+    const mutedColor = Color(0xFFD1D5DB);
     final url = _url;
 
     return Column(
@@ -140,7 +144,7 @@ class _InvitationQrCardState extends State<InvitationQrCard> {
                 child: SelectableText(
                   url,
                   maxLines: 2,
-                  style: TextStyle(fontSize: 12, color: textColor.withValues(alpha: 0.85)),
+                  style: TextStyle(fontSize: 13, color: textColor.withValues(alpha: 0.9)),
                 ),
               ),
               IconButton(
@@ -169,7 +173,7 @@ class _InvitationQrCardState extends State<InvitationQrCard> {
               style: TextStyle(color: textColor),
             ),
             style: OutlinedButton.styleFrom(
-              side: BorderSide(color: textColor.withValues(alpha: 0.4)),
+              side: BorderSide(color: textColor.withValues(alpha: 0.6), width: 1.5),
               minimumSize: const Size.fromHeight(50),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
@@ -202,7 +206,7 @@ class _MessengerSwitch extends StatelessWidget {
         ? AppColors.colorWhite.withValues(alpha: 0.08)
         : scheme.surfaceContainerHighest.withValues(alpha: 0.6);
     final idleText = onDark
-        ? AppColors.colorWhite.withValues(alpha: 0.7)
+        ? const Color(0xFFD1D5DB)
         : scheme.onSurface.withValues(alpha: 0.7);
 
     return Semantics(

@@ -317,7 +317,7 @@ class _SplashWrapperState extends State<SplashWrapper>
                         'Держи дела в форме',
                         style: TextStyle(
                           fontSize: 14,
-                          color: AppColors.colorWhite.withValues(alpha: 0.6),
+                          color: AppColors.colorWhite.withValues(alpha: 0.75),
                           letterSpacing: 0.5,
                         ),
                       ),
@@ -330,7 +330,7 @@ class _SplashWrapperState extends State<SplashWrapper>
                               splash.statusText,
                               style: TextStyle(
                                 fontSize: 13,
-                                color: AppColors.colorWhite.withValues(alpha: 0.6),
+                                color: AppColors.colorWhite.withValues(alpha: 0.75),
                               ),
                             ),
                             const SizedBox(height: 12),
@@ -346,8 +346,8 @@ class _SplashWrapperState extends State<SplashWrapper>
                                     minHeight: 6,
                                     backgroundColor:
                                     AppColors.colorWhite.withValues(alpha: 0.15),
-                                    valueColor: AlwaysStoppedAnimation<Color>(
-                                      AppColors.colorDarkRed,
+                                    valueColor: const AlwaysStoppedAnimation<Color>(
+                                      AppColors.colorCta,
                                     ),
                                   );
                                 },

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:formeo/domain/entities/client.dart';
+import 'package:formeo/domain/entities/client_group.dart';
 import 'package:formeo/domain/repositories/client_repository.dart';
 import 'package:uuid/uuid.dart';
 
@@ -13,7 +14,8 @@ class ClientRepositoryImpl implements ClientRepository {
   static const _clientSelect =
       'id, telegram_user_id, trainer_id, first_name, last_name, '
       'username, created_at, updated_at, default_session_type, status, '
-      'notes, fatsecret_enabled, is_demo';
+      'notes, fatsecret_enabled, is_demo, training_format, group_id, '
+      'reminders_disabled';
 
   @override
   Future<List<Client>> fetchClients(String trainerId) async {
@@ -444,6 +446,78 @@ class ClientRepositoryImpl implements ClientRepository {
     }
   }
 
+  // ── Группы и формат занятий ────────────────────────────────────────────
+
+  /// Текст ошибки из RAISE EXCEPTION в SQL-функциях/триггерах групп.
+  static ClientGroupException _groupError(Object e) {
+    if (e is PostgrestException && e.message.isNotEmpty) {
+      return ClientGroupException(e.message);
+    }
+    return ClientGroupException('Не удалось выполнить операцию с группой: $e');
+  }
+
+  @override
+  Future<List<ClientGroup>> fetchGroups(String trainerId) async {
+    try {
+      final data = await supabaseClient
+          .from('client_groups')
+          .select('id, trainer_id, name, created_at')
+          .eq('trainer_id', trainerId)
+          .order('name');
+      return (data as List)
+          .map((e) => ClientGroup.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } catch (e) {
+      debugPrint('ClientRepository: Error in fetchGroups: $e');
+      rethrow;
+    }
+  }
+
+  @override
+  Future<String> createGroup({
+    required String name,
+    required List<String> clientIds,
+  }) async {
+    try {
+      final id = await supabaseClient.rpc('create_client_group', params: {
+        'p_name': name.trim(),
+        'p_client_ids': clientIds,
+      });
+      return id as String;
+    } catch (e) {
+      debugPrint('ClientRepository: Error in createGroup: $e');
+      throw _groupError(e);
+    }
+  }
+
+  @override
+  Future<void> deleteGroup(String groupId) async {
+    try {
+      await supabaseClient
+          .rpc('delete_client_group', params: {'p_group_id': groupId});
+    } catch (e) {
+      debugPrint('ClientRepository: Error in deleteGroup: $e');
+      throw _groupError(e);
+    }
+  }
+
+  @override
+  Future<void> updateTrainingFormat({
+    required String clientId,
+    required String trainingFormat,
+    String? groupId,
+  }) async {
+    try {
+      await supabaseClient.from('telegram_clients').update({
+        'training_format': trainingFormat,
+        'group_id': trainingFormat == 'group' ? groupId : null,
+      }).eq('id', clientId);
+    } catch (e) {
+      debugPrint('ClientRepository: Error in updateTrainingFormat: $e');
+      throw _groupError(e);
+    }
+  }
+
   @override
   Future<bool> getFatsecretEnabled(String clientId) async {
     try {
@@ -456,6 +530,22 @@ class ClientRepositoryImpl implements ClientRepository {
     } catch (e) {
       debugPrint('Не удалось получить fatsecret_enabled: $e');
       return true;
+    }
+  }
+
+  @override
+  Future<void> setRemindersDisabled({
+    required String clientId,
+    required bool disabled,
+  }) async {
+    try {
+      await supabaseClient
+          .from('telegram_clients')
+          .update({'reminders_disabled': disabled})
+          .eq('id', clientId);
+      invalidateDashboardCache(clientId);
+    } catch (e) {
+      throw Exception('Не удалось сохранить настройку напоминаний: $e');
     }
   }
 

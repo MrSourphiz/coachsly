@@ -8,6 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:get_it/get_it.dart';
 import 'package:formeo/data/sources/supabase_data_source.dart';
 
+// Цвет ссылок на тёмном фоне (≈8:1 на colorBlue)
+const _linkColor = Color(0xFF93C5FD);
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -81,7 +84,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Color _passwordColor(int score) {
     if (score <= 1) return const Color(0xFFFF6B6B);
-    if (score == 2) return const Color(0xFF997A00);
+    if (score == 2) return const Color(0xFFFBBF24);
     return const Color(0xFF4CAF50);
   }
 
@@ -305,6 +308,12 @@ class _LoginScreenState extends State<LoginScreen> {
                     alignment: Alignment.centerRight,
                     child: TextButton(
                       onPressed: _isLoading ? null : _onForgotPassword,
+                      style: TextButton.styleFrom(
+                        foregroundColor: _linkColor,
+                        disabledForegroundColor:
+                        AppColors.colorWhite.withValues(alpha: 0.4),
+                        minimumSize: const Size(48, 48),
+                      ),
                       child: const Text('Забыли пароль?'),
                     ),
                   ),
@@ -362,7 +371,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     onPressed: _isLoading ? null : _onMagicLink,
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size.fromHeight(50),
-                      side: const BorderSide(color: AppColors.colorDarkRed),
+                      side: BorderSide(color: AppColors.colorWhite.withValues(alpha: 0.6)),
                       foregroundColor: AppColors.colorWhite,
                     ),
                     child: const Text('Войти по ссылке на email'),
@@ -374,7 +383,29 @@ class _LoginScreenState extends State<LoginScreen> {
                   TextButton(
                     onPressed:
                     _isLoading ? null : () => context.go('/register'),
-                    child: const Text('Нет аккаунта? Зарегистрироваться'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: _linkColor,
+                      disabledForegroundColor:
+                      AppColors.colorWhite.withValues(alpha: 0.4),
+                      minimumSize: const Size(48, 48),
+                    ),
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: 'Нет аккаунта? ',
+                            style: TextStyle(
+                              color: AppColors.colorWhite.withValues(alpha: 0.75),
+                              fontWeight: FontWeight.w400,
+                            ),
+                          ),
+                          const TextSpan(
+                            text: 'Зарегистрироваться',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ],
               ),

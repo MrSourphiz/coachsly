@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:provider/provider.dart';
 import 'package:get_it/get_it.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:formeo/core/constants/colors.dart';
 import 'package:formeo/domain/entities/user.dart';
 import 'package:formeo/presentation/providers/user_provider.dart';
 import 'package:formeo/presentation/blocs/schedule_bloc.dart';
@@ -17,6 +18,9 @@ import 'package:formeo/presentation/blocs/client_bloc.dart';
 import 'package:persistent_bottom_nav_bar/persistent_bottom_nav_bar.dart';
 import 'package:vibration/vibration.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+
+// Неактивные вкладки: светло-серый вместо outline (≈9:1 на тёмной панели)
+const _navInactive = Color(0xFFD1D5DB);
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -50,7 +54,7 @@ class _MainScreenState extends State<MainScreen> {
             body: Center(
               child: CircularProgressIndicator(
                 valueColor: AlwaysStoppedAnimation<Color>(
-                  Theme.of(context).colorScheme.secondary,
+                  AppColors.colorCta,
                 ),
               ),
             ),
@@ -124,17 +128,17 @@ class _MainScreenState extends State<MainScreen> {
       PersistentBottomNavBarItem(
         icon: const Icon(Icons.fact_check_rounded),
         title: 'Сегодня',
-        activeColorPrimary: Theme.of(context).colorScheme.secondary,
-        activeColorSecondary: Theme.of(context).colorScheme.surface,
-        inactiveColorPrimary: Theme.of(context).colorScheme.outline,
+        activeColorPrimary: AppColors.colorCta,
+        activeColorSecondary: AppColors.colorWhite,
+        inactiveColorPrimary: _navInactive,
         iconSize: 30.0,
       ),
       PersistentBottomNavBarItem(
         icon: const Icon(Icons.calendar_today),
         title: 'Расписание',
-        activeColorPrimary: Theme.of(context).colorScheme.secondary,
-        activeColorSecondary: Theme.of(context).colorScheme.surface,
-        inactiveColorPrimary: Theme.of(context).colorScheme.outline,
+        activeColorPrimary: AppColors.colorCta,
+        activeColorSecondary: AppColors.colorWhite,
+        inactiveColorPrimary: _navInactive,
         iconSize: 30.0,
       ),
       if (workoutsTabIndex != -1)
@@ -145,30 +149,30 @@ class _MainScreenState extends State<MainScreen> {
             height: 28,
             colorFilter: ColorFilter.mode(
               _controller.index == workoutsTabIndex
-                  ? Theme.of(context).colorScheme.surface
-                  : Theme.of(context).colorScheme.outline,
+                  ? AppColors.colorWhite
+                  : _navInactive,
               BlendMode.srcIn,
             ),
           ),
           title: 'Тренировки',
-          activeColorPrimary: Theme.of(context).colorScheme.secondary,
-          activeColorSecondary: Theme.of(context).colorScheme.surface,
-          inactiveColorPrimary: Theme.of(context).colorScheme.outline,
+          activeColorPrimary: AppColors.colorCta,
+          activeColorSecondary: AppColors.colorWhite,
+          inactiveColorPrimary: _navInactive,
         ),
       PersistentBottomNavBarItem(
         icon: const Icon(Icons.group),
         title: 'Мои клиенты',
-        activeColorPrimary: Theme.of(context).colorScheme.secondary,
-        activeColorSecondary: Theme.of(context).colorScheme.surface,
-        inactiveColorPrimary: Theme.of(context).colorScheme.outline,
+        activeColorPrimary: AppColors.colorCta,
+        activeColorSecondary: AppColors.colorWhite,
+        inactiveColorPrimary: _navInactive,
         iconSize: 30.0,
       ),
       PersistentBottomNavBarItem(
         icon: const Icon(Icons.settings),
         title: 'Настройки',
-        activeColorPrimary: Theme.of(context).colorScheme.secondary,
-        activeColorSecondary: Theme.of(context).colorScheme.surface,
-        inactiveColorPrimary: Theme.of(context).colorScheme.outline,
+        activeColorPrimary: AppColors.colorCta,
+        activeColorSecondary: AppColors.colorWhite,
+        inactiveColorPrimary: _navInactive,
         iconSize: 30.0,
       ),
     ];

@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:get_it/get_it.dart';
 import 'package:formeo/core/constants/colors.dart';
+import 'package:formeo/ui/widgets/action_dialog.dart';
 import 'package:formeo/domain/entities/schedule.dart';
 import 'package:formeo/domain/entities/workout_log.dart';
 import 'package:formeo/domain/entities/quick_workout_plan.dart';
 import 'package:formeo/domain/repositories/workout_log_repository.dart';
-import 'package:formeo/ui/widgets/app_text_field.dart';
 
 /// Экран фиксации прогресса клиента прямо во время тренировки.
 /// Открывается с карточки подтверждённой тренировки на дашборде
@@ -219,46 +219,136 @@ class _WorkoutLogScreenState extends State<WorkoutLogScreen> {
           ? Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Text(_error!, textAlign: TextAlign.center),
+          child: Text(_error!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.colorWhite, fontSize: 15)),
         ),
       )
           : ListView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-        itemCount: _exercises.length,
-        itemBuilder: (context, index) => _buildExerciseCard(_exercises[index]),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        itemCount: _exercises.length + 1,
+        itemBuilder: (context, index) => index == 0
+            ? _buildProgress()
+            : _buildExerciseCard(_exercises[index - 1]),
       ),
       bottomNavigationBar: (_loading || _error != null)
           ? null
-          : SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: _saving ? null : () => _onSave(complete: false),
-                  child: const Text('Сохранить'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: _saving ? null : () => _onSave(complete: true),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.colorBlue,
-                    foregroundColor: AppColors.colorWhite,
-                  ),
-                  child: _saving
-                      ? const SizedBox(
-                    height: 18, width: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                      : const Text('Завершить'),
-                ),
-              ),
-            ],
+          : Container(
+        decoration: BoxDecoration(
+          color: AppColors.colorBlue,
+          border: Border(
+            top: BorderSide(color: AppColors.colorWhite.withValues(alpha: 0.1)),
           ),
         ),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: OutlinedButton(
+                    onPressed: _saving ? null : () => _onSave(complete: false),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(52),
+                      foregroundColor: AppColors.colorWhite,
+                      side: BorderSide(
+                          color: AppColors.colorWhite.withValues(alpha: 0.6)),
+                      textStyle: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w600),
+                    ),
+                    child: const Text('Сохранить'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 3,
+                  child: ElevatedButton(
+                    onPressed: _saving ? null : _onFinishPressed,
+                    style: ElevatedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(52),
+                      backgroundColor: AppColors.colorCta,
+                      foregroundColor: AppColors.colorWhite,
+                      textStyle: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w700),
+                    ),
+                    child: _saving
+                        ? const SizedBox(
+                      height: 20, width: 20,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: AppColors.colorWhite),
+                    )
+                        : const Text('Завершить тренировку'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static const _muted = Color(0xFFD1D5DB);
+  static const _done = Color(0xFF4ADE80);
+
+  bool _isFilled(_EditableSet r) =>
+      r.repsController.text.trim().isNotEmpty ||
+          r.weightController.text.trim().isNotEmpty;
+
+  /// Если часть подходов пуста — спрашиваем, точно ли завершать.
+  Future<void> _onFinishPressed() async {
+    final all = _setsByExercise.values.expand((e) => e).toList();
+    final filled = all.where(_isFilled).length;
+    if (filled < all.length) {
+      final ok = await showActionDialog<bool>(
+        context: context,
+        title: 'Завершить тренировку?',
+        message: filled == 0
+            ? 'Ни один подход не заполнен.'
+            : 'Заполнено $filled из ${all.length} подходов. '
+            'Пустые подходы сохранены не будут.',
+        options: const [
+          ActionDialogOption(
+            value: true,
+            label: 'Завершить',
+            icon: Icons.check,
+            tone: ActionTone.primary,
+          ),
+        ],
+        backLabel: 'Продолжить заполнение',
+      );
+      if (ok != true || !mounted) return;
+    }
+    await _onSave(complete: true);
+  }
+
+  /// «Заполнено 4 из 12 подходов» — чтобы тренер видел, сколько осталось.
+  Widget _buildProgress() {
+    final all = _setsByExercise.values.expand((e) => e).toList();
+    final total = all.length;
+    final filled = all.where(_isFilled).length;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Заполнено $filled из $total подходов',
+            style: const TextStyle(
+                fontSize: 14, fontWeight: FontWeight.w600, color: _muted),
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: total == 0 ? 0 : filled / total,
+              minHeight: 6,
+              color: _done,
+              backgroundColor: AppColors.colorWhite.withValues(alpha: 0.15),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -270,57 +360,138 @@ class _WorkoutLogScreenState extends State<WorkoutLogScreen> {
       margin: const EdgeInsets.only(bottom: 12),
       color: AppColors.colorLightBlue,
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               exercise.customName,
               style: const TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                fontSize: 17,
                 color: AppColors.colorWhite,
               ),
             ),
             const SizedBox(height: 4),
             Text(
               'Цель: ${exercise.workSets} × ${exercise.reps}',
-              style: TextStyle(fontSize: 12, color: AppColors.colorGrey),
+              style: const TextStyle(fontSize: 14, color: _muted),
             ),
-            const SizedBox(height: 10),
-            ...rows.map((row) => _buildSetRow(row)),
+            const SizedBox(height: 12),
+            // Подписи колонок — один раз на упражнение, а не в каждой строке
+            Row(
+              children: const [
+                SizedBox(width: 44),
+                Expanded(
+                  child: Center(
+                    child: Text('Повторения',
+                        style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: _muted)),
+                  ),
+                ),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Center(
+                    child: Text('Вес, кг',
+                        style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: _muted)),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            ...rows.map((row) => _buildSetRow(row, exercise)),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildSetRow(_EditableSet row) {
+  Widget _buildSetRow(_EditableSet row, QuickPlanExercise exercise) {
+    final done = _isFilled(row);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          SizedBox(
-            width: 28,
-            child: Text('${row.setNumber}', style: const TextStyle(color: AppColors.colorWhite)),
+          Container(
+            width: 32,
+            height: 32,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: done
+                  ? _done
+                  : AppColors.colorWhite.withValues(alpha: 0.12),
+            ),
+            child: done
+                ? const Icon(Icons.check, size: 18, color: AppColors.colorBlue)
+                : Text('${row.setNumber}',
+                style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.colorWhite)),
           ),
+          const SizedBox(width: 12),
           Expanded(
-            child: AppTextField(
-              label: 'Повторения',
+            child: _numField(
               controller: row.repsController,
+              hint: '${exercise.reps}',
               keyboardType: TextInputType.number,
+              action: TextInputAction.next,
             ),
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: AppTextField(
-              label: 'Вес, кг',
+            child: _numField(
               controller: row.weightController,
+              hint: 'кг',
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              action: TextInputAction.done,
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Крупное поле для ввода посреди тренировки: 48 px, цифры 18 px по центру.
+  Widget _numField({
+    required TextEditingController controller,
+    required String hint,
+    required TextInputType keyboardType,
+    required TextInputAction action,
+  }) {
+    OutlineInputBorder border(Color c, [double w = 1]) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: c, width: w),
+    );
+    return SizedBox(
+      height: 48,
+      child: TextField(
+        controller: controller,
+        keyboardType: keyboardType,
+        textInputAction: action,
+        textAlign: TextAlign.center,
+        onChanged: (_) => setState(() {}),
+        style: const TextStyle(
+            fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.colorBlue),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: const TextStyle(
+              fontSize: 15, fontWeight: FontWeight.w400, color: AppColors.colorGrey),
+          filled: true,
+          fillColor: AppColors.colorWhite,
+          contentPadding:
+          const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          border: border(AppColors.colorGrey),
+          enabledBorder: border(AppColors.colorGrey),
+          focusedBorder: border(AppColors.colorCta, 2),
+        ),
       ),
     );
   }

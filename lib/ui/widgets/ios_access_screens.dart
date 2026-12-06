@@ -93,7 +93,7 @@ class IosAccessInactive extends StatelessWidget {
         textAlign: TextAlign.center,
         style: TextStyle(
           fontSize: 13,
-          color: AppColors.colorWhite.withValues(alpha: 0.5),
+          color: AppColors.colorWhite.withValues(alpha: 0.75),
         ),
       ),
       actions: [
@@ -105,9 +105,13 @@ class IosAccessInactive extends StatelessWidget {
         const SizedBox(height: 8),
         TextButton(
           onPressed: onLogout,
-          child: Text(
+          style: TextButton.styleFrom(
+            foregroundColor: AppColors.colorWhite.withValues(alpha: 0.85),
+            minimumSize: const Size.fromHeight(48),
+          ),
+          child: const Text(
             'Выйти из аккаунта',
-            style: TextStyle(color: AppColors.colorWhite.withValues(alpha: 0.6)),
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
           ),
         ),
       ],
@@ -159,7 +163,7 @@ class _Shell extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 15,
-                  color: AppColors.colorWhite.withValues(alpha: 0.65),
+                  color: AppColors.colorWhite.withValues(alpha: 0.8),
                   height: 1.5,
                 ),
               ),
@@ -193,9 +197,13 @@ class _PrimaryButton extends StatelessWidget {
       child: ElevatedButton(
         onPressed: onPressed,
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.colorDarkRed,
+          backgroundColor: AppColors.colorCta,
           foregroundColor: AppColors.colorWhite,
-          disabledBackgroundColor: AppColors.colorDarkRed.withValues(alpha: 0.5),
+          // Во время загрузки кнопка остаётся заметной, иначе спиннер «висит» на пустом месте
+          disabledBackgroundColor: loading
+              ? AppColors.colorCta.withValues(alpha: 0.7)
+              : AppColors.colorWhite.withValues(alpha: 0.12),
+          disabledForegroundColor: AppColors.colorWhite.withValues(alpha: 0.6),
           minimumSize: const Size.fromHeight(54),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         ),

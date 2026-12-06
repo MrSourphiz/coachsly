@@ -130,7 +130,7 @@ class UniversalCardV2 extends StatelessWidget {
     switch (type.toLowerCase()) {
       case 'retention_signal':
         final signalLevel = payload['signal_level'] as String?;
-        return signalLevel == 'red' ? AppColors.colorRed : Colors.amber;
+        return signalLevel == 'red' ? const Color(0xFFF87171) : Colors.amber;
       default:
         return null;
     }
@@ -264,8 +264,10 @@ class UniversalCardV2 extends StatelessWidget {
                       Container(
                         width: 10,
                         height: 10,
+                        // Точка «не прочитано»: светло-красный (≈3.5:1 на карточке),
+                        // colorDarkRed здесь был почти невидим
                         decoration: const BoxDecoration(
-                          color: AppColors.colorDarkRed,
+                          color: Color(0xFFF87171),
                           shape: BoxShape.circle,
                         ),
                       ),

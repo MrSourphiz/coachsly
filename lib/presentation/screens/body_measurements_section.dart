@@ -57,6 +57,8 @@ class BodyMeasurementsSection extends StatelessWidget {
 const int kMeasurementResendCooldownHours = 24;
 
 const _kAccent = Color(0xFF64B5F6);
+// Приглушённый, но читаемый текст на colorLightBlue (≈7:1)
+const _kMuted = Color(0xFFD1D5DB);
 // Нейтральные цвета направления (без оценки «хорошо/плохо»)
 const _kDown = Color(0xFF81D4FA);
 const _kUp = Color(0xFFCE93D8);
@@ -253,49 +255,54 @@ class _RequestBar extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppColors.colorLightBlue,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(icon, size: 16, color: AppColors.colorWhite.withValues(alpha: 0.5)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              status,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.35,
-                color: AppColors.colorWhite.withValues(alpha: 0.6),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
+          // Главное действие вкладки — крупная кнопка на всю ширину
           SizedBox(
-            height: 36,
+            height: 48,
             child: ElevatedButton.icon(
               onPressed: (requesting || recentlySent) ? null : onRequest,
               icon: requesting
                   ? const SizedBox(
-                  width: 14,
-                  height: 14,
+                  width: 18,
+                  height: 18,
                   child: CircularProgressIndicator(
                       strokeWidth: 2, color: AppColors.colorWhite))
-                  : const Icon(Icons.straighten, size: 16),
-              label: Text(recentlySent ? 'Отправлено' : 'Запросить замеры'),
+                  : Icon(recentlySent ? Icons.check : Icons.straighten, size: 20),
+              label: Text(recentlySent ? 'Запрос отправлен' : 'Запросить замеры'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.colorDarkRed,
+                backgroundColor: AppColors.colorCta,
                 foregroundColor: AppColors.colorWhite,
-                disabledBackgroundColor: AppColors.colorWhite.withValues(alpha: 0.08),
-                disabledForegroundColor: AppColors.colorWhite.withValues(alpha: 0.4),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                disabledBackgroundColor: AppColors.colorWhite.withValues(alpha: 0.12),
+                disabledForegroundColor: AppColors.colorWhite.withValues(alpha: 0.6),
+                textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               ),
             ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(icon, size: 16, color: _kMuted),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  status,
+                  style: const TextStyle(fontSize: 13, height: 1.35, color: _kMuted),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -319,14 +326,14 @@ class _EmptyState extends StatelessWidget {
       child: Row(
         children: [
           Icon(Icons.monitor_weight_outlined,
-              size: 22, color: AppColors.colorWhite.withValues(alpha: 0.45)),
+              size: 22, color: _kMuted),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
               'Замеров пока нет. Запросите их сейчас — клиент ответит боту '
                   'за пару минут, а динамика появится после второго замера.',
               style: TextStyle(
-                  fontSize: 13, height: 1.4, color: AppColors.colorWhite.withValues(alpha: 0.6)),
+                  fontSize: 14, height: 1.4, color: _kMuted),
             ),
           ),
         ],
@@ -417,13 +424,13 @@ class _CurrentParams extends StatelessWidget {
                       fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.colorWhite)),
               const Spacer(),
               Text('замер от ${dateFmt.format(latestDate)}',
-                  style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.outline)),
+                  style: const TextStyle(fontSize: 12, color: _kMuted)),
             ],
           ),
           if (measurements.length >= 2) ...[
             const SizedBox(height: 2),
-            Text('изменение — к предыдущему замеру',
-                style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.outline)),
+            const Text('изменение — к предыдущему замеру',
+                style: TextStyle(fontSize: 12, color: _kMuted)),
           ],
           const SizedBox(height: 10),
           LayoutBuilder(builder: (context, c) {
@@ -471,7 +478,7 @@ class _ParamTile extends StatelessWidget {
     // Цвет нейтральный: «вниз» хорошо для талии при похудении,
     // но плохо для бицепса при наборе — оценку оставляем тренеру.
     final deltaColor = rounded == null || rounded == 0
-        ? AppColors.colorGrey
+        ? _kMuted
         : (rounded < 0 ? _kDown : _kUp);
     final arrow = rounded == null || rounded == 0 ? '' : (rounded < 0 ? '▼ ' : '▲ ');
 
@@ -484,7 +491,7 @@ class _ParamTile extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 11, color: AppColors.colorGrey)),
+          Text(label, style: const TextStyle(fontSize: 12, color: _kMuted)),
           const SizedBox(height: 2),
           Row(
             crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -502,18 +509,18 @@ class _ParamTile extends StatelessWidget {
                 child: Text(unit,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11, color: AppColors.colorGrey)),
+                    style: const TextStyle(fontSize: 12, color: _kMuted)),
               ),
             ],
           ),
           if (rounded != null)
             Text(
               rounded == 0 ? 'без изменений' : '$arrow${_fmtDelta(rounded)}',
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: deltaColor),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: deltaColor),
             )
           else if (staleDate != null)
             Text('от $staleDate',
-                style: TextStyle(fontSize: 11, color: AppColors.colorGrey.withValues(alpha: 0.8))),
+                style: const TextStyle(fontSize: 12, color: _kMuted)),
         ],
       ),
     );
@@ -579,19 +586,19 @@ class _DynamicsCard extends StatelessWidget {
                   child: GestureDetector(
                     onTap: () => onSelect(m),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                       decoration: BoxDecoration(
                         color: isSel ? _kAccent.withValues(alpha: 0.2) : Colors.transparent,
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(
-                          color: isSel ? _kAccent : AppColors.colorWhite.withValues(alpha: 0.2),
+                          color: isSel ? _kAccent : AppColors.colorWhite.withValues(alpha: 0.4),
                         ),
                       ),
                       child: Text(m.label,
                           style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: isSel ? FontWeight.w600 : FontWeight.w400,
-                            color: isSel ? _kAccent : AppColors.colorWhite.withValues(alpha: 0.7),
+                            fontSize: 13,
+                            fontWeight: isSel ? FontWeight.w600 : FontWeight.w500,
+                            color: isSel ? _kAccent : _kMuted,
                           )),
                     ),
                   ),
@@ -608,7 +615,7 @@ class _DynamicsCard extends StatelessWidget {
           const SizedBox(height: 10),
           Text.rich(
             TextSpan(
-              style: TextStyle(fontSize: 12, color: AppColors.colorWhite.withValues(alpha: 0.7)),
+              style: const TextStyle(fontSize: 13, color: _kMuted),
               children: [
                 TextSpan(text: 'С ${dateFmt.format(first.$1)}: '),
                 TextSpan(
@@ -672,7 +679,7 @@ class _LineChartPainter extends CustomPainter {
       canvas.drawLine(Offset(chart.left, y), Offset(chart.right, y), gridPaint);
       final v = maxV - (maxV - minV) * i / 3;
       _text(canvas, _fmt((v * 10).round() / 10), Offset(0, y - 6),
-          width: _leftPad - 6, align: TextAlign.right, alpha: 0.45);
+          width: _leftPad - 6, align: TextAlign.right, alpha: 0.75);
     }
 
     final offsets = points.map(toOffset).toList();
@@ -730,14 +737,14 @@ class _LineChartPainter extends CustomPainter {
     // Подписи оси X: первая и последняя даты (+ средняя, если места хватает)
     final df = DateFormat('dd.MM');
     _text(canvas, df.format(points.first.$1), Offset(chart.left - 16, chart.bottom + 5),
-        width: 40, align: TextAlign.center, alpha: 0.45);
+        width: 40, align: TextAlign.center, alpha: 0.75);
     _text(canvas, df.format(points.last.$1), Offset(chart.right - 24, chart.bottom + 5),
-        width: 40, align: TextAlign.center, alpha: 0.45);
+        width: 40, align: TextAlign.center, alpha: 0.75);
     if (points.length >= 3 && chart.width > 200) {
       final mid = points[points.length ~/ 2];
       final mo = toOffset(mid);
       _text(canvas, df.format(mid.$1), Offset(mo.dx - 20, chart.bottom + 5),
-          width: 40, align: TextAlign.center, alpha: 0.45);
+          width: 40, align: TextAlign.center, alpha: 0.75);
     }
   }
 
@@ -747,7 +754,7 @@ class _LineChartPainter extends CustomPainter {
       text: TextSpan(
         text: s,
         style: TextStyle(
-          fontSize: 10,
+          fontSize: 11,
           fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
           color: AppColors.colorWhite.withValues(alpha: alpha),
         ),
@@ -780,8 +787,8 @@ class _HistoryTile extends StatelessWidget {
         .toList();
 
     TextStyle head = const TextStyle(
-        fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.colorGrey);
-    TextStyle cell = const TextStyle(fontSize: 12, color: AppColors.colorWhite);
+        fontSize: 12, fontWeight: FontWeight.w600, color: _kMuted);
+    TextStyle cell = const TextStyle(fontSize: 13, color: AppColors.colorWhite);
 
     return Container(
       decoration: BoxDecoration(
@@ -792,6 +799,8 @@ class _HistoryTile extends StatelessWidget {
       child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
+          iconColor: AppColors.colorWhite,
+          collapsedIconColor: AppColors.colorWhite,
           tilePadding: const EdgeInsets.symmetric(horizontal: 12),
           title: Text('История замеров (${measurements.length})',
               style: const TextStyle(
@@ -818,7 +827,7 @@ class _HistoryTile extends StatelessWidget {
                         for (final m in metrics)
                           _pad(Text(e[m] != null ? _fmt(e[m]!) : '—',
                               style: cell.copyWith(
-                                  color: e[m] != null ? null : AppColors.colorGrey))),
+                                  color: e[m] != null ? null : _kMuted))),
                       ],
                     ),
                 ],

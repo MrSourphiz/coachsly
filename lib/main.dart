@@ -198,11 +198,11 @@ class _MyAppState extends State<MyApp> {
               theme: ThemeData(
                 colorScheme: ColorScheme.fromSwatch(
                   primarySwatch: customSwatch,
-                  accentColor: AppColors.colorDarkRed,
+                  accentColor: AppColors.colorCta,
                   backgroundColor: AppColors.colorBlue,
                 ).copyWith(
                   primary: AppColors.colorLightBlue,
-                  secondary: AppColors.colorDarkRed,
+                  secondary: AppColors.colorCta,
                   surface: AppColors.colorWhite,
                   onSurface: AppColors.colorBlue,
                   outline: AppColors.colorGrey,
@@ -210,7 +210,7 @@ class _MyAppState extends State<MyApp> {
                 scaffoldBackgroundColor: AppColors.colorBlue,
                 primarySwatch: customSwatch,
                 fontFamily: 'Roboto',
-                iconTheme: const IconThemeData(color: AppColors.colorDarkRed),
+                iconTheme: const IconThemeData(color: AppColors.colorCta),
                 appBarTheme: const AppBarTheme(
                   backgroundColor: AppColors.colorBlue,
                   foregroundColor: AppColors.colorWhite,
@@ -218,8 +218,12 @@ class _MyAppState extends State<MyApp> {
                 ),
                 elevatedButtonTheme: ElevatedButtonThemeData(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.colorDarkRed,
+                    backgroundColor: AppColors.colorCta,
                     foregroundColor: AppColors.colorWhite,
+                    disabledBackgroundColor:
+                    AppColors.colorWhite.withValues(alpha: 0.12),
+                    disabledForegroundColor:
+                    AppColors.colorWhite.withValues(alpha: 0.5),
                     textStyle: const TextStyle(
                         fontSize: 16, fontWeight: FontWeight.w600),
                     shape: RoundedRectangleBorder(
@@ -230,25 +234,24 @@ class _MyAppState extends State<MyApp> {
                   ),
                 ),
                 textButtonTheme: TextButtonThemeData(
+                  // Без заливки: текст белый, поэтому диалоги ниже тёмные.
                   style: TextButton.styleFrom(
-                    backgroundColor: AppColors.colorDarkRed,
                     foregroundColor: AppColors.colorWhite,
+                    minimumSize: const Size(48, 48),
                     textStyle: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.colorWhite),
+                        fontSize: 14, fontWeight: FontWeight.w600),
                   ),
                 ),
                 floatingActionButtonTheme:
                 const FloatingActionButtonThemeData(
-                  backgroundColor: AppColors.colorDarkRed,
+                  backgroundColor: AppColors.colorCta,
                   foregroundColor: AppColors.colorWhite,
                 ),
                 inputDecorationTheme: const InputDecorationTheme(
                   filled: true,
                   fillColor: AppColors.colorWhite,
                   floatingLabelStyle: TextStyle(
-                    color: AppColors.colorDarkRed,
+                    color: AppColors.colorWhite,
                     backgroundColor: AppColors.colorBlue,
                   ),
                   border: OutlineInputBorder(
@@ -262,13 +265,13 @@ class _MyAppState extends State<MyApp> {
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.all(Radius.circular(12)),
                     borderSide:
-                    BorderSide(color: AppColors.colorDarkRed, width: 2),
+                    BorderSide(color: AppColors.colorCta, width: 2),
                   ),
                   labelStyle: TextStyle(color: AppColors.colorBlue),
                   hintStyle: TextStyle(color: AppColors.colorGrey),
                 ),
                 textSelectionTheme: const TextSelectionThemeData(
-                  cursorColor: AppColors.colorDarkRed,
+                  cursorColor: AppColors.colorCta,
                 ),
                 textTheme: const TextTheme(
                   headlineLarge: TextStyle(
@@ -299,24 +302,34 @@ class _MyAppState extends State<MyApp> {
                   ),
                 ),
                 dialogTheme: DialogTheme(
-                  backgroundColor: AppColors.colorWhite,
+                  backgroundColor: AppColors.colorLightBlue,
+                  surfaceTintColor: Colors.transparent,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
                   titleTextStyle: const TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.bold,
-                    color: AppColors.colorBlue,
+                    color: AppColors.colorWhite,
                   ),
                   contentTextStyle: const TextStyle(
                     fontSize: 16,
-                    color: AppColors.colorBlue,
+                    color: AppColors.colorWhite,
                   ),
                 ),
-                snackBarTheme: const SnackBarThemeData(
-                  backgroundColor: AppColors.colorDarkRed,
-                  contentTextStyle: TextStyle(color: AppColors.colorWhite),
-                  actionTextColor: AppColors.colorWhite,
+                // Нейтральный снекбар: красный фон означал «ошибка» даже для успешных
+                // сообщений и сливался с синим фоном экрана (1.5:1)
+                snackBarTheme: SnackBarThemeData(
+                  backgroundColor: AppColors.colorLightBlue,
+                  contentTextStyle: const TextStyle(
+                      fontSize: 14, color: AppColors.colorWhite),
+                  actionTextColor: const Color(0xFF93C5FD),
+                  behavior: SnackBarBehavior.floating,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(
+                        color: AppColors.colorWhite.withValues(alpha: 0.2)),
+                  ),
                 ),
                 cardTheme: CardTheme(
                   color: AppColors.colorWhite,
@@ -329,7 +342,7 @@ class _MyAppState extends State<MyApp> {
                 listTileTheme: ListTileThemeData(
                   tileColor: AppColors.colorWhite,
                   textColor: AppColors.colorBlue,
-                  iconColor: AppColors.colorDarkRed,
+                  iconColor: AppColors.colorCta,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),

@@ -6,6 +6,9 @@ import 'package:formeo/domain/entities/assigned_quick_plan.dart';
 import 'package:formeo/domain/repositories/workout_plan_repository.dart';
 import 'package:formeo/core/constants/colors.dart';
 
+// Приглушённый, но читаемый текст на colorLightBlue / colorBlue (≈7:1)
+const _muted = Color(0xFFD1D5DB);
+
 class QuickWorkoutPlanDetailScreen extends StatefulWidget {
   final QuickWorkoutPlan plan;
 
@@ -47,35 +50,39 @@ class _QuickWorkoutPlanDetailScreenState extends State<QuickWorkoutPlanDetailScr
          */
       ),
       body: _buildContent(),
-      bottomNavigationBar: Padding(
-        padding: const EdgeInsets.all(16),
-        child: SizedBox(
-          width: double.infinity,
-          child: ElevatedButton.icon(
-            icon: const Icon(Icons.person_add_alt_1),
-            label: const Text('Назначить клиенту'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.colorBlue,
-              foregroundColor: AppColors.colorWhite,
-              padding: const EdgeInsets.symmetric(vertical: 14),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.person_add_alt_1),
+              label: const Text('Назначить клиенту'),
+              // Раньше: colorBlue на синем фоне экрана — кнопка была невидима
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.colorCta,
+                foregroundColor: AppColors.colorWhite,
+                minimumSize: const Size.fromHeight(52),
+                textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
+              onPressed: plan.id == null
+                  ? null
+                  : () async {
+                final assigned = await context.pushNamed<bool>(
+                  'assignQuickWorkoutPlan',
+                  extra: plan,
+                );
+                // После успешного назначения обновляем список клиентов
+                // прямо на этом экране, не заставляя тренера возвращаться
+                // к списку программ и заходить в детали заново.
+                if (assigned == true && mounted) {
+                  setState(() {
+                    _assignedClientsFuture = GetIt.instance<WorkoutPlanRepository>()
+                        .getClientsForQuickPlan(plan.id!);
+                  });
+                }
+              },
             ),
-            onPressed: plan.id == null
-                ? null
-                : () async {
-              final assigned = await context.pushNamed<bool>(
-                'assignQuickWorkoutPlan',
-                extra: plan,
-              );
-              // После успешного назначения обновляем список клиентов
-              // прямо на этом экране, не заставляя тренера возвращаться
-              // к списку программ и заходить в детали заново.
-              if (assigned == true && mounted) {
-                setState(() {
-                  _assignedClientsFuture = GetIt.instance<WorkoutPlanRepository>()
-                      .getClientsForQuickPlan(plan.id!);
-                });
-              }
-            },
           ),
         ),
       ),
@@ -102,7 +109,7 @@ class _QuickWorkoutPlanDetailScreenState extends State<QuickWorkoutPlanDetailScr
 
   Widget _buildHeaderSection() {
     return Card(
-      color: AppColors.colorLightBlue.withOpacity(0.8),
+      color: AppColors.colorLightBlue.withValues(alpha: 0.8),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Row(
@@ -135,14 +142,14 @@ class _QuickWorkoutPlanDetailScreenState extends State<QuickWorkoutPlanDetailScr
                       plan.typeLabel,
                       style: TextStyle(
                         fontSize: 16,
-                        color: AppColors.colorGrey,
+                        color: _muted,
                       ),
                     ),
                   const SizedBox(height: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                     decoration: BoxDecoration(
-                      color: AppColors.colorWhite.withOpacity(0.2),
+                      color: AppColors.colorWhite.withValues(alpha: 0.2),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: const Text(
@@ -231,12 +238,12 @@ class _QuickWorkoutPlanDetailScreenState extends State<QuickWorkoutPlanDetailScr
                 if (clients.isEmpty)
                   Row(
                     children: [
-                      Icon(Icons.person_off_outlined, size: 20, color: AppColors.colorGrey),
+                      Icon(Icons.person_off_outlined, size: 20, color: _muted),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           'Программа пока никому не назначена',
-                          style: TextStyle(fontSize: 14, color: AppColors.colorGrey),
+                          style: TextStyle(fontSize: 14, color: _muted),
                         ),
                       ),
                     ],
@@ -267,7 +274,7 @@ class _QuickWorkoutPlanDetailScreenState extends State<QuickWorkoutPlanDetailScr
                         ),
                         Text(
                           _formatDate(c.startDate),
-                          style: TextStyle(fontSize: 12, color: AppColors.colorGrey),
+                          style: TextStyle(fontSize: 12, color: _muted),
                         ),
                       ],
                     ),
@@ -296,7 +303,7 @@ class _QuickWorkoutPlanDetailScreenState extends State<QuickWorkoutPlanDetailScr
           padding: const EdgeInsets.all(16),
           child: Column(
             children: [
-              Icon(Icons.fitness_center, size: 48, color: AppColors.colorGrey),
+              Icon(Icons.fitness_center, size: 48, color: _muted),
               const SizedBox(height: 16),
               const Text(
                 'Нет упражнений',
@@ -400,7 +407,7 @@ class _QuickWorkoutPlanDetailScreenState extends State<QuickWorkoutPlanDetailScr
                           description,
                           style: TextStyle(
                             fontSize: 14,
-                            color: AppColors.colorGrey,
+                            color: _muted,
                           ),
                         ),
                     ],
@@ -409,7 +416,7 @@ class _QuickWorkoutPlanDetailScreenState extends State<QuickWorkoutPlanDetailScr
                 Text(
                   '$totalExercises упр.',
                   style: TextStyle(
-                    color: AppColors.colorGrey,
+                    color: _muted,
                   ),
                 ),
               ],
@@ -436,9 +443,9 @@ class _QuickWorkoutPlanDetailScreenState extends State<QuickWorkoutPlanDetailScr
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        border: Border.all(color: AppColors.colorGrey.withOpacity(0.3)),
+        border: Border.all(color: AppColors.colorGrey.withValues(alpha: 0.3)),
         borderRadius: BorderRadius.circular(8),
-        color: AppColors.colorBlue.withOpacity(0.7),
+        color: AppColors.colorBlue.withValues(alpha: 0.7),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -477,7 +484,7 @@ class _QuickWorkoutPlanDetailScreenState extends State<QuickWorkoutPlanDetailScr
               'Отдых после группы: $restAfterGroup сек',
               style: TextStyle(
                 fontSize: 12,
-                color: AppColors.colorGrey,
+                color: _muted,
               ),
             ),
           ],
@@ -498,7 +505,7 @@ class _QuickWorkoutPlanDetailScreenState extends State<QuickWorkoutPlanDetailScr
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: AppColors.colorBlue.withOpacity(0.5),
+        color: AppColors.colorBlue.withValues(alpha: 0.5),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Row(
@@ -541,7 +548,7 @@ class _QuickWorkoutPlanDetailScreenState extends State<QuickWorkoutPlanDetailScr
                     note,
                     style: TextStyle(
                       fontSize: 12,
-                      color: AppColors.colorGrey,
+                      color: _muted,
                       fontStyle: FontStyle.italic,
                     ),
                   ),
@@ -611,7 +618,7 @@ class _QuickWorkoutPlanDetailScreenState extends State<QuickWorkoutPlanDetailScr
                 Text(
                   '${exercises.length} упр.',
                   style: TextStyle(
-                    color: AppColors.colorGrey,
+                    color: _muted,
                   ),
                 ),
               ],
@@ -629,9 +636,9 @@ class _QuickWorkoutPlanDetailScreenState extends State<QuickWorkoutPlanDetailScr
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        border: Border.all(color: AppColors.colorGrey.withOpacity(0.3)),
+        border: Border.all(color: AppColors.colorGrey.withValues(alpha: 0.3)),
         borderRadius: BorderRadius.circular(8),
-        color: AppColors.colorBlue.withOpacity(0.7),
+        color: AppColors.colorBlue.withValues(alpha: 0.7),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -679,7 +686,7 @@ class _QuickWorkoutPlanDetailScreenState extends State<QuickWorkoutPlanDetailScr
                         'Заметка: ${exercise.note}',
                         style: TextStyle(
                           fontSize: 14,
-                          color: AppColors.colorGrey,
+                          color: _muted,
                           fontStyle: FontStyle.italic,
                         ),
                       ),
@@ -690,7 +697,7 @@ class _QuickWorkoutPlanDetailScreenState extends State<QuickWorkoutPlanDetailScr
                         exercise.description!,
                         style: TextStyle(
                           fontSize: 14,
-                          color: AppColors.colorGrey,
+                          color: _muted,
                         ),
                       ),
                     ],
@@ -713,7 +720,7 @@ class _QuickWorkoutPlanDetailScreenState extends State<QuickWorkoutPlanDetailScr
                               '• $instruction',
                               style: TextStyle(
                                 fontSize: 14,
-                                color: AppColors.colorGrey,
+                                color: _muted,
                               ),
                             ),
                           )).toList(),
@@ -736,9 +743,9 @@ class _QuickWorkoutPlanDetailScreenState extends State<QuickWorkoutPlanDetailScr
       children: [
         Text(
           label,
-          style: TextStyle(
-            fontSize: 12,
-            color: AppColors.colorGrey,
+          style: const TextStyle(
+            fontSize: 13,
+            color: _muted,
           ),
         ),
         Text(
@@ -825,7 +832,7 @@ class _QuickWorkoutPlanDetailScreenState extends State<QuickWorkoutPlanDetailScr
       case 'triset':
         return Colors.purple.shade700;
       case 'circuit':
-        return AppColors.colorDarkRed;
+        return const Color(0xFFB45309);
       case 'cooldown':
         return Colors.teal.shade700;
       default:

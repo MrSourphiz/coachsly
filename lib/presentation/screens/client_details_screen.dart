@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:formeo/domain/entities/client.dart';
+import 'package:formeo/domain/entities/client_group.dart';
 import 'package:formeo/domain/repositories/client_repository.dart';
 import 'package:formeo/domain/repositories/payment_repository.dart';
 import 'package:formeo/core/constants/colors.dart';
@@ -39,6 +40,12 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
   late Client _client;
   bool _updatingSessionType = false;
   bool _updatingStatus = false;
+  bool _updatingReminders = false;
+
+  // ── Формат занятий / группа (PRO) ──
+  bool _updatingFormat = false;
+  bool _pickingGroup = false; // выбрали «Группа», ждём выбора конкретной группы
+  late Future<List<ClientGroup>> _groupsFuture;
   bool _editingNotes = false;
   bool _savingNotes = false;
   late TextEditingController _notesController;
@@ -70,6 +77,7 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
     _fatsecretEnabled = _client.fatsecretEnabled;
     _notesController = TextEditingController(text: _client.notes ?? '');
 
+    _groupsFuture = GetIt.instance<ClientRepository>().fetchGroups(_client.trainerId);
     _tabs = _resolveVisibleTabs();
     _tabController = TabController(length: _tabs.length, vsync: this);
 
@@ -171,6 +179,33 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
     }
   }
 
+  Future<void> _updateTrainingFormat(String format, {String? groupId}) async {
+    setState(() => _updatingFormat = true);
+    try {
+      await GetIt.instance<ClientRepository>().updateTrainingFormat(
+        clientId: _client.id,
+        trainingFormat: format,
+        groupId: groupId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _pickingGroup = false;
+        _client = format == 'group'
+            ? _client.copyWith(trainingFormat: format, groupId: groupId)
+            : _client.copyWith(trainingFormat: format, clearGroupId: true);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Формат занятий обновлён')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => _updatingFormat = false);
+    }
+  }
+
   Future<void> _updateStatus(String newStatus) async {
     setState(() => _updatingStatus = true);
     try {
@@ -188,6 +223,57 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
     } finally {
       if (mounted) setState(() => _updatingStatus = false);
+    }
+  }
+
+  Future<void> _setRemindersDisabled(bool disabled) async {
+    if (disabled) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Без напоминаний?'),
+          content: const Text(
+            'Клиенту перестанут приходить уведомления о записи, напоминания '
+                'о тренировках и запросы оплаты разовых тренировок. Подтверждать '
+                'тренировки ему не нужно — они сразу считаются подтверждёнными, '
+                'в том числе уже запланированные.\n\n'
+                'Механизм удержания (чек-ины, сигналы, срезы) для клиента выключится.\n\n'
+                'Сообщения об отмене и переносе тренировки и об окончании блока '
+                'или абонемента клиент будет получать как обычно.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Отмена'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Включить'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+
+    setState(() => _updatingReminders = true);
+    try {
+      await GetIt.instance<ClientRepository>().setRemindersDisabled(
+        clientId: _client.id,
+        disabled: disabled,
+      );
+      if (!mounted) return;
+      setState(() => _client = _client.copyWith(remindersDisabled: disabled));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(disabled
+            ? 'Напоминания клиенту выключены'
+            : 'Напоминания клиенту снова включены'),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
+    } finally {
+      if (mounted) setState(() => _updatingReminders = false);
     }
   }
 
@@ -491,8 +577,8 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
           controller: _tabController,
           isScrollable: true,
           labelColor: AppColors.colorWhite,
-          unselectedLabelColor: AppColors.colorWhite.withValues(alpha: 0.55),
-          indicatorColor: AppColors.colorDarkRed,
+          unselectedLabelColor: AppColors.colorWhite.withValues(alpha: 0.75),
+          indicatorColor: AppColors.colorCta,
           labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
           unselectedLabelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
           tabs: _tabs.map((t) => Tab(text: _tabLabel(t))).toList(),
@@ -512,6 +598,10 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildStatusSection(),
+          const SizedBox(height: 12),
+          _buildRemindersSection(),
+          const SizedBox(height: 24),
+          _buildTrainingFormatSection(),
           const SizedBox(height: 24),
           if (_activePlanNameFuture != null) ...[
             _buildActivePlanSection(),
@@ -809,15 +899,14 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.info_outline, size: 16, color: AppColors.colorWhite.withValues(alpha: 0.5)),
+          Icon(Icons.info_outline, size: 16, color: AppColors.colorWhite.withValues(alpha: 0.75)),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Данные по питанию запрашиваются автоматически каждый понедельник — '
-                  'свежий отчёт за прошедшую неделю появится здесь в этот день',
+              'Отчёт за прошедшую неделю появляется здесь каждый понедельник',
               style: TextStyle(
-                fontSize: 12,
-                color: AppColors.colorWhite.withValues(alpha: 0.55),
+                fontSize: 13,
+                color: AppColors.colorWhite.withValues(alpha: 0.75),
                 height: 1.35,
               ),
             ),
@@ -923,7 +1012,7 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
                   child: Text(
                     status == 'completed' ? 'Завершена' : 'В процессе',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 12,
                       color: status == 'completed' ? const Color(0xFF4CAF50) : const Color(0xFFFF9800),
                     ),
                   ),
@@ -1027,6 +1116,193 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
           ),
         ],
       ),
+    );
+  }
+
+  /// «Без напоминаний» — для давних клиентов, которым тренер доверяет.
+  Widget _buildRemindersSection() {
+    final off = _client.remindersDisabled;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.colorLightBlue,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.colorLightBlue),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            off ? Icons.notifications_off_outlined : Icons.notifications_active_outlined,
+            size: 20,
+            color: off ? Theme.of(context).colorScheme.secondary : AppColors.colorWhite,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Без напоминаний',
+                  style: TextStyle(
+                      fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.colorWhite),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  off
+                      ? 'Тренировки подтверждаются автоматически. Клиент получает только '
+                      'отмены, переносы и окончание блока или абонемента'
+                      : 'Для давних клиентов: без напоминаний и подтверждений тренировок',
+                  style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          _updatingReminders
+              ? const SizedBox(
+              width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+              : Switch(
+            value: off,
+            onChanged: _client.isDemo ? null : _setRemindersDisabled,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Формат занятий клиента: индивидуально / группа (PRO) / онлайн.
+  /// Онлайн-клиенты не показываются при записи в расписание.
+  Widget _buildTrainingFormatSection() {
+    final isPro = GetIt.instance<UserProvider>().user?.isPro ?? false;
+    final format = _pickingGroup ? 'group' : _client.trainingFormat;
+    // Без PRO выбрать «Группу» нельзя; если клиент уже в группе
+    // (тариф понизился) — оставляем как есть, но сменить группу нельзя.
+    final groupLocked = !isPro;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Формат занятий',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 12),
+        IgnorePointer(
+          ignoring: _updatingFormat,
+          child: DropdownButtonFormField<String>(
+            value: format,
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            ),
+            items: kTrainingFormatLabels.entries.map((e) {
+              final disabled = e.key == 'group' && groupLocked && !_client.isGroupMember;
+              return DropdownMenuItem(
+                value: e.key,
+                enabled: !disabled,
+                child: Text(
+                  disabled ? '${e.value} · PRO' : e.value,
+                  style: disabled
+                      ? TextStyle(color: Theme.of(context).colorScheme.outline)
+                      : null,
+                ),
+              );
+            }).toList(),
+            onChanged: (val) {
+              if (val == null || val == format) return;
+              if (val == 'group') {
+                // Сохраняем только после выбора конкретной группы
+                setState(() => _pickingGroup = true);
+              } else {
+                setState(() => _pickingGroup = false);
+                _updateTrainingFormat(val);
+              }
+            },
+          ),
+        ),
+        if (_updatingFormat) ...[
+          const SizedBox(height: 8),
+          LinearProgressIndicator(
+            minHeight: 2,
+            color: Theme.of(context).colorScheme.secondary,
+            backgroundColor:
+            Theme.of(context).colorScheme.outline.withValues(alpha: 0.2),
+          ),
+        ],
+        if (format == 'group') ...[
+          const SizedBox(height: 12),
+          _buildGroupPicker(locked: groupLocked),
+        ],
+        if (format == 'online') ...[
+          const SizedBox(height: 8),
+          Text(
+            'Онлайн-клиенты не отображаются при записи в расписание.',
+            style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildGroupPicker({required bool locked}) {
+    return FutureBuilder<List<ClientGroup>>(
+      future: _groupsFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const LinearProgressIndicator(minHeight: 2);
+        }
+        final groups = snapshot.data ?? const <ClientGroup>[];
+        final hint = TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline);
+
+        if (groups.isEmpty) {
+          return Text(
+            'Групп пока нет. Создайте группу на экране «Мои клиенты»: '
+                'нажмите «Выбрать», отметьте клиентов и «Объединить в группу».',
+            style: hint,
+          );
+        }
+
+        final currentId = groups.any((g) => g.id == _client.groupId) ? _client.groupId : null;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            IgnorePointer(
+              ignoring: locked || _updatingFormat,
+              child: Opacity(
+                opacity: locked ? 0.5 : 1,
+                child: DropdownButtonFormField<String>(
+                  value: currentId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    labelText: 'Группа',
+                    contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  ),
+                  items: groups
+                      .map((g) => DropdownMenuItem(value: g.id, child: Text(g.name)))
+                      .toList(),
+                  onChanged: (id) {
+                    if (id != null && id != _client.groupId) {
+                      _updateTrainingFormat('group', groupId: id);
+                    }
+                  },
+                ),
+              ),
+            ),
+            if (locked) ...[
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Icon(Icons.lock_outline, size: 14, color: Theme.of(context).colorScheme.outline),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text('Смена группы доступна на тарифе PRO', style: hint)),
+                ],
+              ),
+            ] else if (_pickingGroup) ...[
+              const SizedBox(height: 6),
+              Text('Выберите группу, чтобы сохранить', style: hint),
+            ],
+          ],
+        );
+      },
     );
   }
 
@@ -1253,7 +1529,7 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
                           Text(isBlock ? '$amount тренировок' : '$amount дней',
                               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.colorWhite)),
                           Text('из настроек тренера',
-                              style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.outline)),
+                              style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline)),
                         ],
                       ),
                     ),
@@ -1267,7 +1543,7 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
                             : const Icon(Icons.add, size: 16),
                         label: Text(isBlock ? 'Добавить блок' : 'Добавить абонемент'),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.colorDarkRed,
+                          backgroundColor: AppColors.colorCta,
                           foregroundColor: AppColors.colorWhite,
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
                           textStyle: const TextStyle(fontSize: 13),
@@ -1307,13 +1583,13 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
               crossAxisSpacing: 8, mainAxisSpacing: 8, childAspectRatio: 2.2,
               children: [
                 _buildStatCard(label: 'Всего', value: '$total', icon: Icons.fitness_center,
-                    color: Theme.of(context).colorScheme.secondary),
+                    color: const Color(0xFF93C5FD)),
                 _buildStatCard(label: 'Проведено', value: '$completed', icon: Icons.check_circle_outline,
                     color: const Color(0xFF4CAF50)),
                 _buildStatCard(label: 'Отменено', value: '$canceled', icon: Icons.cancel_outlined,
                     color: const Color(0xFFFF6B6B)),
                 _buildStatCard(label: 'Оплат', value: '${totalAmount.toStringAsFixed(0)} ₽',
-                    icon: Icons.payments_outlined, color: const Color(0xFF997A00)),
+                    icon: Icons.payments_outlined, color: const Color(0xFFFBBF24)),
               ],
             ),
           ],
@@ -1338,9 +1614,9 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(value, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: color),
+                Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color),
                     maxLines: 1, overflow: TextOverflow.ellipsis),
-                Text(label, style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.outline)),
+                Text(label, style: const TextStyle(fontSize: 13, color: Color(0xFFD1D5DB))),
               ],
             ),
           ),
@@ -1423,14 +1699,14 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.lock_outline, size: 16, color: AppColors.colorWhite.withValues(alpha: 0.5)),
+          Icon(Icons.lock_outline, size: 16, color: AppColors.colorWhite.withValues(alpha: 0.75)),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               'Заметку видите только вы — клиенту она недоступна',
               style: TextStyle(
                 fontSize: 12,
-                color: AppColors.colorWhite.withValues(alpha: 0.55),
+                color: AppColors.colorWhite.withValues(alpha: 0.75),
                 height: 1.35,
               ),
             ),
@@ -1440,7 +1716,8 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
     );
   }
 
-  Widget _buildNutritionWeekCard(Map<String, dynamic> r) => _NutritionWeekCard(data: r);
+  Widget _buildNutritionWeekCard(Map<String, dynamic> r, {bool open = false}) =>
+      _NutritionWeekCard(data: r, initiallyOpen: open);
 
   Widget _buildNutritionByMonth(List<Map<String, dynamic>> records) {
     final Map<String, List<Map<String, dynamic>>> byMonth = {};
@@ -1520,16 +1797,16 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
                       ),
                       Text(avgLabel,
                           style: TextStyle(
-                              fontSize: 11,
-                              color: Theme.of(context).colorScheme.outline)),
+                              fontSize: 12,
+                              color: AppColors.colorWhite.withValues(alpha: 0.75))),
                     ],
                   ),
                   if (macrosLabel != null) ...[
                     const SizedBox(height: 2),
                     Text(macrosLabel,
                         style: TextStyle(
-                            fontSize: 11,
-                            color: AppColors.colorWhite.withValues(alpha: 0.55))),
+                            fontSize: 12,
+                            color: AppColors.colorWhite.withValues(alpha: 0.75))),
                   ],
                 ],
               ),
@@ -1538,7 +1815,9 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
                 Padding(
                   padding: const EdgeInsets.fromLTRB(0, 8, 0, 4),
                   child: Column(
-                    children: weeks.map((r) => _buildNutritionWeekCard(r)).toList(),
+                    children: weeks
+                        .map((r) => _buildNutritionWeekCard(r, open: identical(r, records.first)))
+                        .toList(),
                   ),
                 ),
               ],
@@ -1626,17 +1905,18 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
     return GestureDetector(
       onTap: () => setState(() => _bookingsFilter = value),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
-          color: isSelected ? Theme.of(context).colorScheme.secondary : Colors.transparent,
-          borderRadius: BorderRadius.circular(16),
+          color: isSelected ? AppColors.colorCta : Colors.transparent,
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: isSelected ? Theme.of(context).colorScheme.secondary
-                : Theme.of(context).colorScheme.outline.withValues(alpha: 0.5),
+            color: isSelected ? AppColors.colorCta
+                : AppColors.colorWhite.withValues(alpha: 0.4),
           ),
         ),
-        child: Text(label, style: TextStyle(fontSize: 12,
-            color: isSelected ? Theme.of(context).colorScheme.surface : Theme.of(context).colorScheme.outline)),
+        child: Text(label, style: TextStyle(fontSize: 13,
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+            color: isSelected ? AppColors.colorWhite : const Color(0xFFD1D5DB))),
       ),
     );
   }
@@ -1842,7 +2122,7 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: const TextStyle(fontSize: 13, color: AppColors.colorGrey)),
+          Text(label, style: TextStyle(fontSize: 13, color: AppColors.colorWhite.withValues(alpha: 0.8))),
           const SizedBox(width: 8),
           Flexible(child: Text(value, style: const TextStyle(fontSize: 13, color: AppColors.colorWhite), textAlign: TextAlign.end)),
         ],
@@ -1856,7 +2136,7 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: const TextStyle(fontSize: 13, color: AppColors.colorGrey)),
+          Text(label, style: TextStyle(fontSize: 13, color: AppColors.colorWhite.withValues(alpha: 0.8))),
           Text(value, style: TextStyle(fontSize: 13, color: color, fontWeight: FontWeight.w500)),
         ],
       ),
@@ -1869,7 +2149,7 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: const TextStyle(fontSize: 13, color: AppColors.colorGrey)),
+          Text(label, style: TextStyle(fontSize: 13, color: AppColors.colorWhite.withValues(alpha: 0.8))),
           FutureBuilder<String>(
             future: future,
             builder: (context, snapshot) {
@@ -1892,7 +2172,7 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          const Text('Чек', style: TextStyle(fontSize: 13, color: AppColors.colorGrey)),
+          Text('Чек', style: TextStyle(fontSize: 13, color: AppColors.colorWhite.withValues(alpha: 0.8))),
           if (hasReceipt)
             InkWell(
               onTap: () => _showReceipt(receiptPath),
@@ -1922,7 +2202,7 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Активный блок', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.secondary)),
+        Text('Активный блок', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF93C5FD))),
         const SizedBox(height: 8),
         _buildInfoCard(rows: [
           _infoRow('Начало', dateFormat.format(DateTime.parse(block['purchased_at']))),
@@ -1940,7 +2220,7 @@ class _ClientDetailsScreenState extends State<ClientDetailsScreen> with SingleTi
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Активный абонемент', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.secondary)),
+        Text('Активный абонемент', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF93C5FD))),
         const SizedBox(height: 8),
         _buildInfoCard(rows: [
           _infoRow('Начало', dateFormat.format(DateTime.parse(sub['valid_from']))),
@@ -2034,32 +2314,30 @@ class _FatsecretToggle extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: enabled
-              ? AppColors.colorWhite.withValues(alpha: 0.15)
-              : AppColors.colorWhite.withValues(alpha: 0.06),
+              ? AppColors.colorWhite.withValues(alpha: 0.2)
+              : AppColors.colorWhite.withValues(alpha: 0.1),
         ),
       ),
       child: Row(
         children: [
           Icon(
             enabled ? Icons.restaurant_rounded : Icons.no_meals_outlined,
-            size: 18,
+            size: 20,
             color: enabled
                 ? AppColors.colorWhite
-                : AppColors.colorWhite.withValues(alpha: 0.4),
+                : AppColors.colorWhite.withValues(alpha: 0.7),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                const Text(
                   'Интеграция FatSecret',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 14,
                     fontWeight: FontWeight.w600,
-                    color: enabled
-                        ? AppColors.colorWhite
-                        : AppColors.colorWhite.withValues(alpha: 0.45),
+                    color: AppColors.colorWhite,
                   ),
                 ),
                 Text(
@@ -2067,8 +2345,8 @@ class _FatsecretToggle extends StatelessWidget {
                       ? 'Включена — КБЖУ приходит еженедельно'
                       : 'Отключена — данные питания не собираются',
                   style: TextStyle(
-                    fontSize: 11,
-                    color: AppColors.colorWhite.withValues(alpha: enabled ? 0.6 : 0.3),
+                    fontSize: 12,
+                    color: AppColors.colorWhite.withValues(alpha: 0.75),
                   ),
                 ),
               ],
@@ -2076,8 +2354,11 @@ class _FatsecretToggle extends StatelessWidget {
           ),
           Switch(
             value: enabled,
-            activeColor: AppColors.colorDarkRed,
             onChanged: onChanged,
+            activeColor: AppColors.colorWhite,
+            activeTrackColor: AppColors.colorCta,
+            inactiveThumbColor: AppColors.colorWhite.withValues(alpha: 0.8),
+            inactiveTrackColor: AppColors.colorWhite.withValues(alpha: 0.2),
           ),
         ],
       ),
@@ -2087,17 +2368,22 @@ class _FatsecretToggle extends StatelessWidget {
 
 // =============================================================================
 // _NutritionWeekCard
+//
+// Свежая неделя открыта сразу (4 плитки КБЖУ). Остальные — одна строка
+// с цифрами, по тапу раскрываются. Таблица по дням спрятана за кнопкой.
 // =============================================================================
 
 class _NutritionWeekCard extends StatefulWidget {
   final Map<String, dynamic> data;
-  const _NutritionWeekCard({required this.data});
+  final bool initiallyOpen;
+  const _NutritionWeekCard({required this.data, this.initiallyOpen = false});
   @override
   State<_NutritionWeekCard> createState() => _NutritionWeekCardState();
 }
 
 class _NutritionWeekCardState extends State<_NutritionWeekCard> {
-  bool _expanded = false;
+  late bool _open = widget.initiallyOpen;
+  bool _showDays = false;
 
   static String _fmt(dynamic v) => v != null ? (v as num).toStringAsFixed(0) : '—';
 
@@ -2127,68 +2413,95 @@ class _NutritionWeekCardState extends State<_NutritionWeekCard> {
     final weekEnd = r['week_end'] != null ? dateFormat.format(DateTime.parse(r['week_end'] as String)) : '—';
     final daysTracked = r['days_tracked'] as int? ?? 0;
     final hasDays = r['raw_data'] != null;
+    final goodTracking = daysTracked >= 5;
+    final badgeColor = goodTracking ? const Color(0xFF4CAF50) : const Color(0xFFFF9800);
+
+    final summary =
+        '${_fmt(r['avg_calories'])} ккал · Б ${_fmt(r['avg_protein'])} · '
+        'Ж ${_fmt(r['avg_fat'])} · У ${_fmt(r['avg_carbohydrate'])}';
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: AppColors.colorLightBlue, borderRadius: BorderRadius.circular(8),
+        color: AppColors.colorLightBlue,
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
       ),
       child: Column(
         children: [
           GestureDetector(
-            onTap: hasDays ? () => setState(() => _expanded = !_expanded) : null,
+            onTap: () => setState(() => _open = !_open),
             behavior: HitTestBehavior.opaque,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.vertical(
-                  top: const Radius.circular(8),
-                  bottom: _expanded ? Radius.zero : const Radius.circular(8),
-                ),
-              ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('$weekStart — $weekEnd',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.colorWhite)),
-                  Row(children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: daysTracked >= 5 ? const Color(0xFF4CAF50).withValues(alpha: 0.15) : const Color(0xFFFF9800).withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: daysTracked >= 5 ? const Color(0xFF4CAF50).withValues(alpha: 0.4) : const Color(0xFFFF9800).withValues(alpha: 0.4)),
-                      ),
-                      child: Text('$daysTracked / 7 дней', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500,
-                          color: daysTracked >= 5 ? const Color(0xFF4CAF50) : const Color(0xFFFF9800))),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('$weekStart — $weekEnd',
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.colorWhite)),
+                        if (!_open) ...[
+                          const SizedBox(height: 3),
+                          Text(summary,
+                              style: TextStyle(fontSize: 13, color: AppColors.colorWhite.withValues(alpha: 0.85))),
+                        ],
+                      ],
                     ),
-                    if (hasDays) ...[
-                      const SizedBox(width: 6),
-                      AnimatedRotation(turns: _expanded ? 0.5 : 0, duration: const Duration(milliseconds: 200),
-                          child: const Icon(Icons.keyboard_arrow_down, size: 18, color: AppColors.colorWhite)),
-                    ],
-                  ]),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: badgeColor.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: badgeColor.withValues(alpha: 0.5)),
+                    ),
+                    child: Text('$daysTracked/7 дн.',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: badgeColor)),
+                  ),
+                  const SizedBox(width: 6),
+                  AnimatedRotation(
+                    turns: _open ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: Icon(Icons.keyboard_arrow_down, size: 22, color: AppColors.colorWhite.withValues(alpha: 0.85)),
+                  ),
                 ],
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(10),
-            child: Row(children: [
-              Expanded(child: _NutritionStatCell(label: 'Калории', value: _fmt(r['avg_calories']), unit: 'ккал', color: const Color(0xFFFF6B6B), icon: Icons.local_fire_department)),
-              const SizedBox(width: 8),
-              Expanded(child: _NutritionStatCell(label: 'Белки', value: _fmt(r['avg_protein']), unit: 'г', color: const Color(0xFF64B5F6), icon: Icons.egg_outlined)),
-              const SizedBox(width: 8),
-              Expanded(child: _NutritionStatCell(label: 'Жиры', value: _fmt(r['avg_fat']), unit: 'г', color: const Color(0xFFFFB74D), icon: Icons.opacity)),
-              const SizedBox(width: 8),
-              Expanded(child: _NutritionStatCell(label: 'Углеводы', value: _fmt(r['avg_carbohydrate']), unit: 'г', color: const Color(0xFFCE93D8), icon: Icons.grain)),
-            ]),
-          ),
-          if (_expanded && hasDays) ...[
+          if (_open) ...[
             Divider(height: 1, color: Colors.white.withValues(alpha: 0.1)),
-            Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 12), child: _buildDailyBreakdown(context)),
+            Padding(
+              padding: const EdgeInsets.all(10),
+              child: Row(children: [
+                Expanded(child: _NutritionStatCell(label: 'Калории', value: _fmt(r['avg_calories']), unit: 'ккал', color: const Color(0xFFFF6B6B), icon: Icons.local_fire_department)),
+                const SizedBox(width: 8),
+                Expanded(child: _NutritionStatCell(label: 'Белки', value: _fmt(r['avg_protein']), unit: 'г', color: const Color(0xFF64B5F6), icon: Icons.egg_outlined)),
+                const SizedBox(width: 8),
+                Expanded(child: _NutritionStatCell(label: 'Жиры', value: _fmt(r['avg_fat']), unit: 'г', color: const Color(0xFFFFB74D), icon: Icons.opacity)),
+                const SizedBox(width: 8),
+                Expanded(child: _NutritionStatCell(label: 'Углеводы', value: _fmt(r['avg_carbohydrate']), unit: 'г', color: const Color(0xFFCE93D8), icon: Icons.grain)),
+              ]),
+            ),
+            if (hasDays) ...[
+              TextButton.icon(
+                onPressed: () => setState(() => _showDays = !_showDays),
+                icon: Icon(_showDays ? Icons.expand_less : Icons.expand_more, size: 20),
+                label: Text(_showDays ? 'Скрыть дни' : 'Показать по дням'),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.colorWhite,
+                  minimumSize: const Size.fromHeight(44),
+                  textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ),
+              if (_showDays)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  child: _buildDailyBreakdown(context),
+                ),
+            ],
           ],
         ],
       ),
@@ -2197,17 +2510,18 @@ class _NutritionWeekCardState extends State<_NutritionWeekCard> {
 
   Widget _buildDailyBreakdown(BuildContext context) {
     final days = _parseDays();
-    if (days.isEmpty) return const Text('Нет данных по дням', style: TextStyle(color: AppColors.colorGrey, fontSize: 12));
+    if (days.isEmpty) {
+      return Text('Нет данных по дням',
+          style: TextStyle(color: AppColors.colorWhite.withValues(alpha: 0.75), fontSize: 13));
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Детализация по дням', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.colorGrey)),
-        const SizedBox(height: 8),
-        _dayRow(context, date: 'День', calories: 'Ккал', protein: 'Б', fat: 'Ж', carbs: 'У', isHeader: true),
+        _dayRow(date: 'День', calories: 'Ккал', protein: 'Б', fat: 'Ж', carbs: 'У', isHeader: true),
         const SizedBox(height: 4),
         ...days.map((d) => Padding(
           padding: const EdgeInsets.only(bottom: 3),
-          child: _dayRow(context,
+          child: _dayRow(
               date: _fmtDate(d['date'] as String? ?? ''),
               calories: _fmt(d['calories']), protein: _fmt(d['protein']),
               fat: _fmt(d['fat']), carbs: _fmt(d['carbohydrate']), isHeader: false),
@@ -2216,25 +2530,24 @@ class _NutritionWeekCardState extends State<_NutritionWeekCard> {
     );
   }
 
-  Widget _dayRow(BuildContext context, {required String date, required String calories,
+  // Цифры в таблице одного цвета (белые) — цвет несут только плитки КБЖУ выше.
+  Widget _dayRow({required String date, required String calories,
     required String protein, required String fat, required String carbs, required bool isHeader}) {
-    Widget cell(String v, Color color) => Expanded(child: Text(v, textAlign: TextAlign.right,
-        style: isHeader ? const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.colorGrey)
-            : TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w600)));
+    final headerStyle = TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.colorWhite.withValues(alpha: 0.75));
+    const valueStyle = TextStyle(fontSize: 13, color: AppColors.colorWhite, fontWeight: FontWeight.w600);
+    Widget cell(String v) => Expanded(
+        child: Text(v, textAlign: TextAlign.right, style: isHeader ? headerStyle : valueStyle));
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 8),
+      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
       decoration: BoxDecoration(
         color: isHeader ? Colors.transparent : Colors.black.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(4),
       ),
       child: Row(children: [
         Expanded(flex: 3, child: Text(date,
-            style: isHeader ? const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.colorGrey)
-                : const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.colorWhite))),
-        cell(calories, const Color(0xFFFF6B6B)),
-        cell(protein, const Color(0xFF64B5F6)),
-        cell(fat, const Color(0xFFFFB74D)),
-        cell(carbs, const Color(0xFFCE93D8)),
+            style: isHeader ? headerStyle
+                : const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.colorWhite))),
+        cell(calories), cell(protein), cell(fat), cell(carbs),
       ]),
     );
   }
@@ -2250,18 +2563,18 @@ class _NutritionStatCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(6),
         border: Border.all(color: color.withValues(alpha: 0.5)),
       ),
       child: Column(children: [
-        Icon(icon, size: 16, color: color),
+        Icon(icon, size: 18, color: color),
         const SizedBox(height: 4),
-        Text(value, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: color), maxLines: 1, overflow: TextOverflow.ellipsis),
-        Text(unit, style: TextStyle(fontSize: 10, color: color)),
+        Text(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: color), maxLines: 1, overflow: TextOverflow.ellipsis),
+        Text(unit, style: TextStyle(fontSize: 12, color: color)),
         const SizedBox(height: 2),
-        Text(label, style: const TextStyle(fontSize: 10, color: AppColors.colorGrey), textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis),
+        Text(label, style: TextStyle(fontSize: 12, color: AppColors.colorWhite.withValues(alpha: 0.8)), textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis),
       ]),
     );
   }
